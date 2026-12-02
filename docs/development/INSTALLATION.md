@@ -8,26 +8,31 @@
 ## 1. Backend Setup (`server/`)
 ```powershell
 cd server
-npm install
+npm ci
 # Copy server/.env.example to server/.env and fill in MONGO_URI, JWT_SECRET, etc.
 npm run build
+npm test
 npm run dev
 ```
-Verify server health at `http://localhost:5000/health`.
+Verify server health at `http://localhost:5000/health` (or against the live Render deployment at `https://serpentis-api.onrender.com/health`).
 
 ## 2. Mobile Setup (`mobile/`)
 ```powershell
 cd mobile
-npm install
-# Update DEV_MODE and DEV_LAN_IP in mobile/src/config/env.ts if running on a physical device
+npm ci
+# Default Android emulator target resolves to http://10.0.2.2:5000/api.
+# For a physical device, either run `adb reverse tcp:5000 tcp:5000` with
+# -PSERPENTIS_API_URL=http://localhost:5000/api, or pass -PSERPENTIS_API_URL=http://<LAN_IP>:5000/api
+# (or temporarily set DEV_TARGET = 'physical_device' and DEV_LAN_HOST in mobile/src/config/env.ts).
 npm start
 # In another terminal:
 npm run android
 ```
 
 ## 3. Environment Configuration (`server/.env`)
-See `server/.env.example` for all keys:
-- **Required:** `PORT`, `MONGO_URI`, `JWT_SECRET`, `PASSWORD_RESET_SECRET`
-- **Optional Media/Email:** `CLOUDINARY_*`, `SMTP_*`
+See `server/.env.example`, [ENVIRONMENT_CONFIGURATION.md](ENVIRONMENT_CONFIGURATION.md), and [DEPLOYMENT.md](../deployment/DEPLOYMENT.md) for all keys and production rules:
+- **Required locally:** `PORT`, `MONGO_URI`, `JWT_SECRET`, `CORS_ORIGIN` (`*` is permitted in development, forbidden in production)
+- **Password Reset Security:** `PASSWORD_RESET_SECRET` (`>= 32` bytes) + `SMTP_*` (OTP routes return HTTP `503` if missing)
+- **Media Storage:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (photo uploads return HTTP `502` if missing)
 - **Live Out-of-the-Box Weather & Modeled AQI:** `OPEN_METEO_BASE_URL`, `OPEN_METEO_AQ_BASE_URL` (no API key needed)
-- **Optional Official/AI Credentials:** `IMD_API_KEY` + `IMD_JWT_TOKEN`, `OPENAQ_API_KEY`, `DATA_GOV_IN_API_KEY`, `AI_PROVIDER` (`openai` or `gemini`) + `OPENAI_API_KEY` / `GEMINI_API_KEY`.
+- **Optional Official/AI Credentials:** `IMD_API_KEY` + `IMD_JWT_TOKEN`, `OPENAQ_API_KEY`, `DATA_GOV_IN_API_KEY`, `AI_PROVIDER` (`none`, `openai`, or `gemini`) + `OPENAI_API_KEY` / `GEMINI_API_KEY`.
