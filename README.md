@@ -141,7 +141,7 @@ All features within the SERPENTIS repository have been audited and classified ac
 | **Android Unsigned Release APK Build** | `IMPLEMENTED AND VERIFIED` | ProGuard/R8 optimization to `app-release-unsigned.apk` verified |
 | **Offline Map Vector Tile Caching** | `PARTIALLY IMPLEMENTED` | Standard HTTP disk caching enabled; full offline region download planned |
 | **Automated Pan-India Municipal Connectors**| `PARTIALLY IMPLEMENTED` | Hierarchical schema ready; municipal automated feeds planned |
-| **CPCB Official data.gov.in Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `DATAGOV_API_KEY` |
+| **CPCB Official data.gov.in Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `DATA_GOV_IN_API_KEY` |
 | **OpenAQ v3 Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `OPENAQ_API_KEY` |
 | **IMD Official Weather Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires official IMD institutional credentials |
 | **OpenAI / Gemini Conversational AI** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `OPENAI_API_KEY` or `GEMINI_API_KEY` |
@@ -181,7 +181,7 @@ All features within the SERPENTIS repository have been audited and classified ac
 ```mermaid
 flowchart TD
     subgraph MobileApp["Mobile Client (Android React Native 0.86)"]
-        UI["32 Screens (Auth, Civic, Map, SOS, Climate)"]
+        UI["37 Screens (Auth, Civic, Map, SOS, Climate)"]
         Nav["React Navigation (Native Stack + Tabs)"]
         State["Auth, Theme & City Contexts"]
         MapEngine["MapLibre GIS Engine (10 Vector Layers)"]
@@ -240,16 +240,16 @@ flowchart TD
 
 ## 8. Mobile Application Architecture
 
-The mobile application is structured around a central Native Stack and Bottom Tab navigation hierarchy with 32 screens:
+The mobile application is structured around a central Native Stack and Bottom Tab navigation hierarchy with 37 screens:
 
 ```text
 mobile/src/
 ├── components/          # Reusable UI components (Buttons, Inputs, Cards, Headers, Modals)
-├── config/              # Runtime environment resolution (env.ts)
+├── config/              # Runtime & BuildConfig environment resolution (env.ts, axios.ts)
 ├── context/             # Global Context Providers (AuthContext, ThemeContext, CityContext)
 ├── hooks/               # Custom React hooks (useLocation, useReports, usePlaces, useHeritage)
 ├── navigation/          # AppNavigator.tsx (Native Stack Navigator & Bottom Tabs)
-├── screens/             # 32 Screen Components:
+├── screens/             # 37 Screen Components:
 │   ├── Auth:            SplashScreen, LoginScreen, SignupScreen, ForgotPasswordScreen,
 │   │                    OtpVerificationScreen, ResetPasswordScreen, PasswordResetSuccessScreen
 │   ├── Civic:           HomeScreen, ReportIssueScreen, ReportDetailsScreen,
@@ -449,7 +449,7 @@ npx react-native start
 
 ## 16. MongoDB Setup and Configuration
 
-SERPENTIS requires an accessible MongoDB instance. You can run MongoDB locally via the Windows Service or connect to MongoDB Atlas:
+SERPENTIS requires an accessible MongoDB instance (`server/src/config/database.ts`). You can run MongoDB locally via the Windows Service or connect to **MongoDB Atlas** (used for live production deployments):
 
 ### Local Windows Service
 1. Download and install **MongoDB Community Server** (`>= 7.0`) from [mongodb.com](https://www.mongodb.com/try/download/community).
@@ -457,7 +457,13 @@ SERPENTIS requires an accessible MongoDB instance. You can run MongoDB locally v
    ```powershell
    Get-Service -Name MongoDB | Start-Service
    ```
-3. Default connection URI: `mongodb://127.0.0.1:27017/serpentis`
+3. Default local connection URI: `mongodb://127.0.0.1:27017/serpentis`
+
+### MongoDB Atlas (Cloud / Production)
+1. Provision an Atlas cluster and create a dedicated database user with read/write permissions.
+2. Add your hosting provider's outbound IP addresses (for example, Render egress rules) in Atlas **Network Access**.
+3. Configure `MONGO_URI` with the TLS `mongodb+srv://...` URI strictly in your host secret manager (never commit credentials to Git).
+4. Ensure Mongoose `2dsphere` geospatial indexes are created for `Report`, `Place`, and `PublicService` proximity queries.
 
 ### Optional Database Seeding
 To populate initial OpenStreetMap public services and heritage points for the pilot zones:
@@ -471,38 +477,61 @@ npx tsx src/scripts/seedMumbai.ts
 ## 17. Environment Variable Configuration
 
 ### Backend (`server/.env`)
-Edit `server/.env` based on `server/.env.example`:
+Create `server/.env` from `server/.env.example` (validated by `server/src/config/envValidation.ts`; **never** commit `.env` files or real secrets):
 
 ```ini
 # Server Network Settings
 PORT=5000
 NODE_ENV=development
-CLIENT_ORIGIN=http://localhost:8081,http://10.0.2.2:8081
+# Use explicit comma-separated origins in production (wildcard '*' is rejected when NODE_ENV=production)
+CORS_ORIGIN=*
 
-# Database Configuration
+# Database Configuration (Local MongoDB or MongoDB Atlas mongodb+srv:// URI)
 MONGO_URI=mongodb://127.0.0.1:27017/serpentis
 
-# Security & Authentication (Generate 32+ character random string in production)
-JWT_SECRET=serpentis_super_secret_jwt_key_at_least_32_chars_long
+# Security & Authentication (Non-placeholder, >= 32 bytes required in production)
+JWT_SECRET=replace_with_a_secure_random_jwt_secret_key
 JWT_EXPIRES_IN=7d
-PASSWORD_RESET_SECRET=serpentis_super_secret_reset_key_at_least_32_chars_long
+PASSWORD_RESET_SECRET=replace_with_a_secure_random_reset_secret
 
-# Cloudinary Storage (Optional for local test runs; required for production photo uploads)
-CLOUDINARY_CLOUD_NAME=your_cloud_name
-CLOUDINARY_API_KEY=your_cloudinary_key
-CLOUDINARY_API_SECRET=your_cloudinary_secret
+# Password Reset Email (SMTP — optional; missing config returns HTTP 503 on reset endpoints)
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=user@example.com
+SMTP_PASSWORD=replace_with_smtp_password
+SMTP_FROM="SERPENTIS <no-reply@serpentis.app>"
+
+# Cloudinary Storage (Optional; missing config returns HTTP 502 on photo upload)
+CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
+CLOUDINARY_API_KEY=your_cloudinary_api_key
+CLOUDINARY_API_SECRET=your_cloudinary_api_secret
 
 # External Climate & Environmental Gateways (Optional; Open-Meteo works without keys)
-DATAGOV_API_KEY=your_datagov_in_api_key
-OPENAQ_API_KEY=your_openaq_api_key
-OPENAI_API_KEY=your_openai_api_key
-GEMINI_API_KEY=your_gemini_api_key
+OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
+OPEN_METEO_AQ_BASE_URL=https://air-quality-api.open-meteo.com/v1
+ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true
+DATA_GOV_IN_API_KEY=
+DATA_GOV_IN_AQI_RESOURCE_ID=3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69
+OPENAQ_API_BASE_URL=https://api.openaq.org/v3
+OPENAQ_API_KEY=
+IMD_API_BASE_URL=https://api.imd.gov.in
+IMD_API_KEY=
+IMD_JWT_TOKEN=
+AI_PROVIDER=none
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-2.0-flash
 ```
 
-### Mobile Configuration (`mobile/src/config/env.ts`)
-The mobile application dynamically determines the backend API URL:
+See [Environment Configuration Guide](docs/development/ENVIRONMENT_CONFIGURATION.md) and [Production Deployment Guide](docs/deployment/DEPLOYMENT.md) for the complete variable reference and production startup validation rules.
+
+### Mobile Configuration (`mobile/src/config/env.ts` & Gradle)
+The mobile application resolves its API and Socket.IO endpoints via Gradle `BuildConfig.API_BASE_URL` and `SerpentisConfigModule`:
 - **Android Emulator (`__DEV__`):** Resolves automatically to `http://10.0.2.2:5000/api` (Android's loopback alias for the host computer).
-- **Physical Device:** Set custom IP via Gradle project property or update `mobile/src/config/env.ts`.
+- **Physical Device (`__DEV__`):** Pass `-PSERPENTIS_API_URL=http://<LAN_IP>:5000/api` (or use `adb reverse tcp:5000 tcp:5000` with `http://localhost:5000/api`), or temporarily adjust `DEV_TARGET` / `DEV_LAN_HOST` in `mobile/src/config/env.ts`.
+- **Production Release (`!__DEV__`):** Must be compiled with an explicit `https://` API base URL via `-PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api` (or `SERPENTIS_API_BASE_URL`). Cleartext HTTP and local/LAN addresses are blocked (`validateProductionApiUrl`). `mobile/src/services/socket.ts` automatically strips `/api` to connect Socket.IO to the HTTPS origin.
 
 ---
 
@@ -644,11 +673,11 @@ The resulting debug APK is located at:
 ## 24. Android Release Build Instructions and Signing Limitations
 
 ### Unsigned Release APK
-An optimized, obfuscated release APK can be built immediately for performance profiling:
+An optimized, obfuscated release APK can be built immediately for performance profiling against the live Render backend:
 
 ```powershell
 cd C:\projects\SERPENTIS\mobile\android
-.\gradlew.bat assembleRelease -PSERPENTIS_API_URL=https://api.yourdomain.com/api
+.\gradlew.bat assembleRelease -PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api
 ```
 Output: `mobile\android\app\build\outputs\apk\release\app-release-unsigned.apk`
 
@@ -704,7 +733,8 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
 | **CPCB / data.gov.in** | HTTPS / REST | Yes | Official Indian regulatory station observations | Falls back to Open-Meteo modeled data |
 | **OpenAQ v3** | HTTPS / REST | Yes | Global open air quality sensor network | Falls back to Open-Meteo modeled data |
 | **IMD** | HTTPS / REST | Yes | India Meteorological Department official alerts | Falls back to algorithmic alert clustering |
-| **Cloudinary** | HTTPS / REST | Yes | Cloud hosting and resizing for civic report photos | Local mock preview in test environments |
+| **Cloudinary** | HTTPS / REST | Yes | Cloud hosting and resizing for civic report photos | Fails upload with HTTP `502` until configured |
+| **SMTP Server** | SMTP / TLS | Yes | Password reset OTP email delivery via Nodemailer | Reset flow returns HTTP `503` until configured |
 | **OpenAI / Gemini** | HTTPS / REST | Yes | Generative conversational City Assistant responses | Deterministic rule-based civic guidance |
 | **MapLibre Tiles** | HTTPS / Vector | No | Base vector tiles for GIS mapping | GeoJSON layer styling fallback |
 
@@ -712,21 +742,26 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
 
 ## 28. Current Known Issues
 
-1. **Pre-Existing Mobile Inline-Style ESLint Warnings:**
-   `mobile/src/screens/` and components contain 108 non-blocking `react-native/no-inline-styles` ESLint warnings. These do not impact runtime stability or TypeScript compilation.
-2. **Offline GIS Region Downloads:**
+1. **SMTP Is Not Configured:**
+   Password reset OTP email delivery (`server/src/services/emailService.ts`) fails closed with HTTP `503` until `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` are provisioned.
+2. **Cloudinary Is Not Configured:**
+   Civic report photo uploads (`server/src/controllers/reportImageController.ts`) return HTTP `502` until `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` are configured on the backend host. Text-only civic reporting continues to function normally.
+3. **Render Free Instances Sleep After Inactivity:**
+   The live backend on Render Free tier spins down after idle periods; the initial cold-start request can take tens of seconds and exceed Axios's `15000` ms client timeout unless woken beforehand via `GET https://serpentis-api.onrender.com/health`.
+4. **Pre-Existing Mobile Inline-Style ESLint Warnings:**
+   `mobile/src/` contains non-blocking `react-native/no-inline-styles` ESLint warnings. These do not impact runtime stability or TypeScript compilation.
+5. **Offline GIS Region Downloads:**
    MapLibre currently caches rendered tiles to disk using standard HTTP cache policies. Pre-downloading full offline map bounding boxes is scheduled for Milestone 16.
-3. **Third-Party API Rate Limits:**
-   When external API keys are omitted, environmental data relies on Open-Meteo public endpoints. An in-memory TTL cache (`EnvironmentalCacheService`) is implemented to prevent rate-limit throttling.
-4. See [Known Issues Log](docs/development/KNOWN_ISSUES.md) for complete technical tracking.
+6. See [Known Issues Log](docs/development/KNOWN_ISSUES.md) for complete technical tracking.
 
 ---
 
 ## 29. Deployment Readiness
 
-- **Backend CI Pipeline:** Automated GitHub Actions build (`npm run build`) and test suite (`npm test`) fully operational.
-- **Mobile Client:** Android debug APK and release builds verified on Node 22 and JDK 21.
-- **Containerization:** Ready for containerized deployment via Docker (see [Production Deployment Guide](docs/deployment/DEPLOYMENT.md)).
+- **Live Backend (Render):** Deployed at `https://serpentis-api.onrender.com` (REST base `/api`, Socket.IO at root, health check at `GET /health`), connected to **MongoDB Atlas**.
+- **Backend CI Pipeline:** Automated GitHub Actions build (`npm run build`) and test suite (`npm test`) plus mobile TypeScript, ESLint, and Jest checks in `.github/workflows/ci.yml`.
+- **Mobile Client:** Android debug APK and release builds configured via Gradle `-PSERPENTIS_API_URL` -> `BuildConfig.API_BASE_URL` -> `SerpentisConfigModule` (see [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md)).
+- **Production Guide & Troubleshooting:** See [Production Deployment Guide](docs/deployment/DEPLOYMENT.md) for Render build/start commands, MongoDB Atlas configuration, complete environment variable inventory, active limitations, and connectivity troubleshooting.
 
 ---
 

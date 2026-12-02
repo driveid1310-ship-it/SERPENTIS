@@ -1,7 +1,7 @@
-# SERPENTIS — Environment & Configuration Strategy (Phase 2 Hardening)
+# SERPENTIS — Environment & Configuration Strategy
 
 **Applies to:** Mobile App (`mobile/`) & Backend Server (`server/`)  
-**Git Baseline:** `serpentis-autonomous-development`
+**Live Backend URL:** `https://serpentis-api.onrender.com` (see [DEPLOYMENT.md](../deployment/DEPLOYMENT.md))
 
 ---
 
@@ -35,7 +35,7 @@ Phase 2 replaces this with a zero-dependency native configuration bridge:
 ### Supplying Production URL at Release Build Time
 ```powershell
 cd mobile\android
-.\gradlew.bat assembleRelease -PSERPENTIS_API_URL=https://api.serpentis.example.com/api
+.\gradlew.bat assembleRelease -PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api
 ```
 
 ---
@@ -58,9 +58,9 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
 
 ## 4. Credential Inventory for Live Production (Never Bundled in Mobile)
 
-All external API keys reside strictly on the Node.js server (`server/.env` / platform secret manager):
-- **Core Auth & DB:** `MONGO_URI`, `JWT_SECRET`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`
-- **SMTP Email:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
-- **Cloudinary Media:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-- **Environmental Feeds:** `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_API_KEY`, `IMD_JWT_TOKEN`
-- **AI Assistant (optional):** `AI_PROVIDER`, `OPENAI_API_KEY` / `GEMINI_API_KEY`
+All external API keys reside strictly on the Node.js server (`server/.env` locally or host secret manager on Render):
+- **Core Auth & DB:** `NODE_ENV`, `PORT`, `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`
+- **SMTP Email (currently unconfigured on live Render deployment):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
+- **Cloudinary Media (currently unconfigured on live Render deployment):** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+- **Environmental Feeds:** `OPEN_METEO_BASE_URL`, `OPEN_METEO_AQ_BASE_URL`, `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK`, `DATA_GOV_IN_API_KEY`, `DATA_GOV_IN_AQI_RESOURCE_ID`, `OPENAQ_API_BASE_URL`, `OPENAQ_API_KEY`, `IMD_API_BASE_URL`, `IMD_API_KEY`, `IMD_JWT_TOKEN`
+- **AI Assistant (optional):** `AI_PROVIDER` (`none` | `openai` | `gemini`), `OPENAI_API_KEY`, `OPENAI_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`
