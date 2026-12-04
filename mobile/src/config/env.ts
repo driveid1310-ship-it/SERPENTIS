@@ -2,7 +2,7 @@ import { NativeModules } from 'react-native';
 
 export interface EnvConfig {
   API_BASE_URL: string;
-  BUILD_TARGET: 'emulator' | 'physical_device' | 'custom_dev' | 'production';
+  BUILD_TARGET: 'remote' | 'emulator' | 'physical_device' | 'custom_dev' | 'production';
   IS_PRODUCTION: boolean;
   CONFIG_ERROR: string | null;
 }
@@ -10,22 +10,22 @@ export interface EnvConfig {
 /**
  * SERPENTIS API Environment Configuration
  *
- * Development targets (`__DEV__ === true`):
- * 1. Override via Gradle property/env at build time:
- *      -PSERPENTIS_API_URL=http://<LAN_IP>:5000/api
- * 2. Emulator loopback default: http://10.0.2.2:5000/api
- * 3. Physical device: toggle DEV_TARGET to 'physical_device' and supply
- *    DEV_LAN_HOST locally (or pass -PSERPENTIS_API_URL), never in release builds.
+ * Deployed Production Backend:
+ *   API Base URL: https://serpentis-api.onrender.com/api
+ *   Socket.IO URL: https://serpentis-api.onrender.com
+ *
+ * Override at build time via Gradle property or environment variable:
+ *   -PSERPENTIS_API_URL=https://<host>/api or SERPENTIS_API_BASE_URL
  *
  * Production builds (`__DEV__ === false`):
- * - Must provide an explicit HTTPS API URL at build time via Gradle
- *   `-PSERPENTIS_API_URL=https://api.example.com/api` or `SERPENTIS_API_BASE_URL`.
- * - Never falls back to localhost, 10.0.2.2, or RFC1918 developer LAN IPs.
+ * - Require a valid HTTPS URL (never falls back to localhost, 10.0.2.2, or LAN IPs).
  */
 
-type DevTarget = 'emulator' | 'physical_device';
+type DevTarget = 'remote' | 'emulator' | 'physical_device';
 
-const DEV_TARGET: DevTarget = 'emulator';
+export const DEFAULT_PRODUCTION_API_URL = 'https://serpentis-api.onrender.com/api';
+
+const DEV_TARGET: DevTarget = 'remote';
 const DEV_LAN_HOST = 'YOUR_LOCAL_LAN_IP';
 
 const DEFAULT_EMULATOR_API_URL = 'http://10.0.2.2:5000/api';
@@ -33,6 +33,10 @@ const UNCONFIGURED_PRODUCTION_SENTINEL = 'https://unconfigured-production-api.in
 
 const PRIVATE_OR_LOCAL_HOST_REGEX =
   /^(localhost|127\.0\.0\.1|10\.0\.2\.2|0\.0\.0\.0|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/i;
+
+export function getSocketUrl(apiBaseUrl: string): string {
+  return apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+}
 
 export function validateProductionApiUrl(rawUrl: string | undefined | null): {
   valid: boolean;
@@ -128,7 +132,7 @@ export function resolveEnvironmentConfig(options: {
   if (devTarget === 'physical_device') {
     if (!devLanHost || devLanHost === 'YOUR_LOCAL_LAN_IP') {
       return {
-        API_BASE_URL: DEFAULT_EMULATOR_API_URL,
+        API_BASE_URL: DEFAULT_PRODUCTION_API_URL,
         BUILD_TARGET: 'physical_device',
         IS_PRODUCTION: false,
         CONFIG_ERROR:
@@ -143,9 +147,18 @@ export function resolveEnvironmentConfig(options: {
     };
   }
 
+  if (devTarget === 'emulator') {
+    return {
+      API_BASE_URL: DEFAULT_EMULATOR_API_URL,
+      BUILD_TARGET: 'emulator',
+      IS_PRODUCTION: false,
+      CONFIG_ERROR: null,
+    };
+  }
+
   return {
-    API_BASE_URL: DEFAULT_EMULATOR_API_URL,
-    BUILD_TARGET: 'emulator',
+    API_BASE_URL: DEFAULT_PRODUCTION_API_URL,
+    BUILD_TARGET: 'remote',
     IS_PRODUCTION: false,
     CONFIG_ERROR: null,
   };
@@ -163,6 +176,7 @@ const currentEnv: EnvConfig = resolveEnvironmentConfig({
 });
 
 export const API_BASE_URL = currentEnv.API_BASE_URL;
+export const SOCKET_URL = getSocketUrl(currentEnv.API_BASE_URL);
 export const ENV_CONFIG_ERROR = currentEnv.CONFIG_ERROR;
 export const IS_PRODUCTION_BUILD = currentEnv.IS_PRODUCTION;
 

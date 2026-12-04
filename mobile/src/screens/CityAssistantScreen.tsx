@@ -1,11 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -13,7 +7,10 @@ import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
 import AppInput from '../components/Input/AppInput';
+import AppIcon from '../components/Icon/AppIcon';
+import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { askAssistantRequest, getAssistantSummaryRequest } from '../api/environment';
 
@@ -29,7 +26,7 @@ const SUGGESTED_QUESTIONS = [
 
 export default function CityAssistantScreen({ navigation }: Props) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity } = useCity();
 
   const [question, setQuestion] = useState('');
@@ -61,7 +58,8 @@ export default function CityAssistantScreen({ navigation }: Props) {
         }
       } catch {
         setReply({
-          answer: 'Unable to reach City Intelligence Assistant. Check your connection and try again.',
+          answer:
+            'Unable to reach City Intelligence Assistant. Check your connection and try again.',
           provider: 'Offline',
           disclaimer: '',
           sources: [],
@@ -76,78 +74,167 @@ export default function CityAssistantScreen({ navigation }: Props) {
   return (
     <Screen scrollable keyboardAvoiding>
       <Header
-        title="City Intelligence Assistant"
+        title="City AI Assistant"
         subtitle={`Live Q&A & Pattern Insights • ${selectedCity.name}`}
         onBackPress={() => navigation.goBack()}
       />
 
-      {summary ? (
+      <View style={styles.contentWrap}>
+        {summary ? (
+          <AppCard variant="tinted" style={styles.card}>
+            <View style={styles.eyebrowRow}>
+              <AppIcon name="sparkles" size="xs" color={theme.colors.primary} />
+              <Text style={styles.eyebrow}>Daily City Briefing</Text>
+            </View>
+            <Text style={styles.bodyText}>{summary.dailySummary}</Text>
+            {summary.patterns?.predictiveNote ? (
+              <Text style={styles.metaText}>{summary.patterns.predictiveNote}</Text>
+            ) : null}
+          </AppCard>
+        ) : null}
+
         <AppCard style={styles.card}>
-          <Text style={styles.eyebrow}>DAILY CITY BRIEFING</Text>
-          <Text style={styles.bodyText}>{summary.dailySummary}</Text>
-          <Text style={styles.metaText}>{summary.patterns?.predictiveNote}</Text>
+          <Text style={styles.sectionTitle}>Ask About Your City</Text>
+          <View style={styles.chipsWrap}>
+            {SUGGESTED_QUESTIONS.map((q) => (
+              <Pressable
+                key={q}
+                onPress={() => handleAsk(q)}
+                style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+              >
+                <Text style={styles.chipText}>{q}</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <AppInput
+            placeholder="Ask about AQI, rain, heat, or hotspots..."
+            value={question}
+            onChangeText={setQuestion}
+            leftIcon={<AppIcon name="bot" size="sm" color={theme.colors.primary} />}
+          />
+
+          <AppButton
+            label={asking ? 'Analyzing Live Data...' : 'Ask SERPENTIS'}
+            onPress={() => handleAsk()}
+            loading={asking}
+            rightIcon={<AppIcon name="send" size="xs" color={theme.colors.onPrimary} />}
+          />
         </AppCard>
-      ) : null}
 
-      <AppCard style={styles.card}>
-        <Text style={styles.sectionTitle}>ASK ABOUT YOUR CITY</Text>
-        <View style={styles.chipsWrap}>
-          {SUGGESTED_QUESTIONS.map((q) => (
-            <Pressable key={q} onPress={() => handleAsk(q)} style={styles.chip}>
-              <Text style={styles.chipText}>{q}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <AppInput
-          placeholder="Ask about AQI, rain, heat, or hotspots..."
-          value={question}
-          onChangeText={setQuestion}
-        />
-        <View style={styles.spacer} />
-        <AppButton
-          label={asking ? 'Analyzing Live Data...' : 'Ask SERPENTIS'}
-          onPress={() => handleAsk()}
-          loading={asking}
-        />
-      </AppCard>
+        {asking ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color={theme.colors.primary} />
+            <Text style={styles.loadingText}>Querying live environmental feeds...</Text>
+          </View>
+        ) : null}
 
-      {asking ? (
-        <ActivityIndicator size="small" color={theme.colors.primary} style={styles.loader} />
-      ) : null}
-
-      {reply ? (
-        <AppCard style={styles.card}>
-          <Text style={styles.eyebrow}>{reply.provider}</Text>
-          <Text style={styles.answerText}>{reply.answer}</Text>
-          {reply.sources?.length > 0 ? (
-            <Text style={styles.sourcesText}>Sources: {reply.sources.join(' • ')}</Text>
-          ) : null}
-          {reply.disclaimer ? <Text style={styles.metaText}>{reply.disclaimer}</Text> : null}
-        </AppCard>
-      ) : null}
+        {reply ? (
+          <AppCard elevation="md" style={styles.card}>
+            <View style={styles.replyHeader}>
+              <StatusBadge label={reply.provider} tone="primary" icon="bot" />
+            </View>
+            <Text style={styles.answerText}>{reply.answer}</Text>
+            {reply.sources?.length > 0 ? (
+              <Text style={styles.sourcesText}>
+                Sources: {reply.sources.join(' • ')}
+              </Text>
+            ) : null}
+            {reply.disclaimer ? (
+              <Text style={styles.metaText}>{reply.disclaimer}</Text>
+            ) : null}
+          </AppCard>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
-    card: { marginHorizontal: theme.spacing.md, marginBottom: theme.spacing.md, padding: theme.spacing.md },
-    eyebrow: { fontSize: 11, fontWeight: 'bold', color: theme.colors.primary, marginBottom: 6 },
-    sectionTitle: { fontSize: 12, fontWeight: 'bold', color: theme.colors.textSecondary, marginBottom: 8 },
-    bodyText: { fontSize: 13, color: theme.colors.text, lineHeight: 19, marginBottom: 6 },
-    metaText: { fontSize: 11, color: theme.colors.textTertiary, marginTop: 6 },
-    chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+    contentWrap: {
+      padding: theme.spacing.md,
+    },
+    card: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    eyebrowRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 6,
+    },
+    eyebrow: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+    },
+    sectionTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: theme.spacing.sm,
+    },
+    bodyText: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.text,
+      lineHeight: 20,
+      marginBottom: 4,
+    },
+    metaText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textTertiary,
+      marginTop: 6,
+      lineHeight: 17,
+    },
+    chipsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: theme.spacing.md,
+    },
     chip: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 14,
-      backgroundColor: theme.colors.background,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: theme.radius.round,
+      backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.border,
     },
-    chipText: { fontSize: 11, color: theme.colors.primary },
-    spacer: { height: 10 },
-    loader: { marginVertical: 12 },
-    answerText: { fontSize: 14, color: theme.colors.text, lineHeight: 21 },
-    sourcesText: { fontSize: 11, color: theme.colors.primary, marginTop: 10 },
+    pressed: {
+      opacity: 0.75,
+    },
+    chipText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.primary,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
+    loadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      marginVertical: theme.spacing.md,
+    },
+    loadingText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    replyHeader: {
+      marginBottom: theme.spacing.sm,
+    },
+    answerText: {
+      fontSize: theme.typography.fontSizes.md,
+      color: theme.colors.text,
+      lineHeight: 22,
+    },
+    sourcesText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.primary,
+      marginTop: theme.spacing.sm,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
   });

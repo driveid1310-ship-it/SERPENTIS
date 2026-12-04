@@ -20,11 +20,13 @@ import type { Place } from '../../types/place';
 import type { PublicService } from '../../types/publicService';
 import type { MapLayersData } from '../../types/environment';
 import { useTheme } from '../../context/ThemeContext';
+import type { ThemeTokens } from '../../theme/themes';
 import {
   MAP_TEST_INITIAL_COORDINATE,
   MAP_TEST_INITIAL_ZOOM,
   OPENFREEMAP_STYLE_URL,
 } from '../../config/map';
+import AppIcon from '../Icon/AppIcon';
 
 export interface EnvironmentalPinSelection {
   id: string;
@@ -59,6 +61,7 @@ interface SerpentisMapProps {
   targetCoordinate?: [number, number];
   targetMarkerId?: string;
   initialZoom?: number;
+  recenterTrigger?: number;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -87,18 +90,27 @@ export default function SerpentisMap({
   targetCoordinate,
   targetMarkerId,
   initialZoom = MAP_TEST_INITIAL_ZOOM,
+  recenterTrigger = 0,
   style,
 }: SerpentisMapProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const cameraRef = useRef<CameraRef>(null);
+  const hasCenteredOnUserRef = useRef(false);
+  const lastTargetKeyRef = useRef<string | null>(null);
+  const lastRecenterTriggerRef = useRef(recenterTrigger);
   const [isMapReady, setIsMapReady] = useState(false);
   const [mapLoadFailed, setMapLoadFailed] = useState(false);
 
   const currentCoordinate =
     location &&
     location.coordinates.length === 2 &&
-    location.coordinates.every(Number.isFinite)
+    Number.isFinite(location.coordinates[0]) &&
+    Number.isFinite(location.coordinates[1]) &&
+    location.coordinates[0] >= -180 &&
+    location.coordinates[0] <= 180 &&
+    location.coordinates[1] >= -90 &&
+    location.coordinates[1] <= 90
       ? location.coordinates
       : null;
   const longitude = currentCoordinate?.[0];
@@ -227,7 +239,7 @@ export default function SerpentisMap({
                 title: st.name,
                 subtitle: `${st.provider} (${st.reliabilityTier})`,
                 badge: 'OFFICIAL STATION',
-                color: '#00F0FF',
+                color: theme.colors.primary,
                 coordinates: coords,
               })
             }
@@ -236,7 +248,7 @@ export default function SerpentisMap({
           </Marker>,
         ];
       }) ?? [],
-    [aqiStations, onEnvMarkerPress, styles.stationMarker],
+    [aqiStations, onEnvMarkerPress, styles.stationMarker, theme.colors.primary],
   );
 
   const envLayerMarkers = useMemo(
@@ -271,19 +283,55 @@ export default function SerpentisMap({
   useEffect(() => {
     if (!isMapReady) return;
 
-    const centerLon = targetCoordinate?.[0] ?? longitude;
-    const centerLat = targetCoordinate?.[1] ?? latitude;
+    const hasValidTarget =
+      Array.isArray(targetCoordinate) &&
+      targetCoordinate.length === 2 &&
+      Number.isFinite(targetCoordinate[0]) &&
+      Number.isFinite(targetCoordinate[1]) &&
+      targetCoordinate[0] >= -180 &&
+      targetCoordinate[0] <= 180 &&
+      targetCoordinate[1] >= -90 &&
+      targetCoordinate[1] <= 90;
 
-    if (centerLon === undefined || centerLat === undefined) {
+    if (hasValidTarget && targetCoordinate) {
+      const targetKey = `${targetCoordinate[0]},${targetCoordinate[1]}`;
+      if (lastTargetKeyRef.current !== targetKey) {
+        lastTargetKeyRef.current = targetKey;
+        cameraRef.current?.easeTo({
+          center: [targetCoordinate[0], targetCoordinate[1]],
+          zoom: initialZoom,
+          duration: 500,
+        });
+      }
       return;
     }
 
-    cameraRef.current?.easeTo({
-      center: [centerLon, centerLat],
-      zoom: initialZoom,
-      duration: 500,
-    });
-  }, [initialZoom, isMapReady, latitude, longitude, targetCoordinate]);
+    lastTargetKeyRef.current = null;
+
+    if (longitude === undefined || latitude === undefined) {
+      return;
+    }
+
+    const explicitRecenter =
+      recenterTrigger !== lastRecenterTriggerRef.current;
+
+    if (!hasCenteredOnUserRef.current || explicitRecenter) {
+      hasCenteredOnUserRef.current = true;
+      lastRecenterTriggerRef.current = recenterTrigger;
+      cameraRef.current?.easeTo({
+        center: [longitude, latitude],
+        zoom: initialZoom,
+        duration: 500,
+      });
+    }
+  }, [
+    initialZoom,
+    isMapReady,
+    latitude,
+    longitude,
+    recenterTrigger,
+    targetCoordinate,
+  ]);
 
   const handleMapLoaded = () => {
     setMapLoadFailed(false);
@@ -324,9 +372,9 @@ export default function SerpentisMap({
               id="serpentis-current-location-layer"
               type="circle"
               paint={{
-                'circle-color': theme.colors.accent,
+                'circle-color': theme.colors.primary,
                 'circle-radius': 9,
-                'circle-stroke-color': theme.colors.background,
+                'circle-stroke-color': theme.colors.white,
                 'circle-stroke-width': 3,
               }}
             />
@@ -340,7 +388,7 @@ export default function SerpentisMap({
             lngLat={targetCoordinate}
           >
             <View style={styles.targetMarker}>
-              <Text style={styles.targetMarkerIcon}>📍</Text>
+              <AppIcon name="map-pin" size="sm" color={theme.colors.onPrimary} />
             </View>
           </Marker>
         ) : null}
@@ -356,7 +404,7 @@ export default function SerpentisMap({
                 title: `${weatherPin.temperatureC.toFixed(1)}°C • ${weatherPin.condition}`,
                 subtitle: `Humidity ${weatherPin.humidityPct}% • ${weatherPin.provider}`,
                 badge: `${weatherPin.dataType.toUpperCase()} WEATHER`,
-                color: '#00F0FF',
+                color: theme.colors.primary,
                 coordinates: weatherPin.coordinates,
               })
             }
@@ -364,8 +412,9 @@ export default function SerpentisMap({
             <View style={styles.climatePillMarker}>
               <Text style={styles.climatePillText}>
                 {Math.round(weatherPin.temperatureC)}°C
-                {airQualityGrid?.overallAqi !== null && airQualityGrid?.overallAqi !== undefined
-                  ? ` | AQI ${airQualityGrid.overallAqi}`
+                {airQualityGrid?.overallAqi !== null &&
+                airQualityGrid?.overallAqi !== undefined
+                  ? ` · AQI ${airQualityGrid.overallAqi}`
                   : ''}
               </Text>
             </View>
@@ -381,13 +430,14 @@ export default function SerpentisMap({
 
       {!isMapReady && !mapLoadFailed ? (
         <View pointerEvents="none" style={styles.mapStatus}>
-          <ActivityIndicator color={theme.colors.accent} size="small" />
+          <ActivityIndicator color={theme.colors.primary} size="small" />
           <Text style={styles.mapStatusText}>Loading map...</Text>
         </View>
       ) : null}
 
       {mapLoadFailed ? (
         <View pointerEvents="none" style={styles.mapStatus}>
+          <AppIcon name="alert-circle" size="sm" color={theme.colors.warning} />
           <Text style={styles.mapStatusText}>
             Map tiles could not load. Check your connection and retry.
           </Text>
@@ -397,7 +447,7 @@ export default function SerpentisMap({
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
     container: {
       flex: 1,
@@ -407,75 +457,68 @@ const getStyles = (theme: any) =>
       width: 18,
       height: 18,
       borderRadius: 9,
-      borderWidth: 3,
-      borderColor: theme.colors.background,
-      backgroundColor: theme.colors.surface,
+      borderWidth: 2.5,
+      borderColor: theme.colors.white,
+      backgroundColor: '#EF4444',
     },
     placeMarker: {
       width: 16,
       height: 16,
       borderRadius: 8,
       borderWidth: 2,
-      borderColor: theme.colors.background,
-      backgroundColor: '#9C27B0',
+      borderColor: theme.colors.white,
+      backgroundColor: '#8B5CF6',
     },
     serviceMarker: {
       width: 16,
       height: 16,
       borderRadius: 8,
       borderWidth: 2,
-      borderColor: theme.colors.background,
-      backgroundColor: '#0288D1',
+      borderColor: theme.colors.white,
+      backgroundColor: '#0284C7',
     },
     stationMarker: {
       width: 18,
       height: 18,
-      borderRadius: 3,
+      borderRadius: 4,
       borderWidth: 2,
-      borderColor: '#FFFFFF',
-      backgroundColor: '#00F0FF',
+      borderColor: theme.colors.white,
+      backgroundColor: theme.colors.primary,
     },
     envCircleMarker: {
       width: 16,
       height: 16,
       borderRadius: 8,
       borderWidth: 2,
-      borderColor: '#FFFFFF',
+      borderColor: theme.colors.white,
     },
     climatePillMarker: {
-      backgroundColor: 'rgba(10, 10, 10, 0.88)',
+      backgroundColor: '#0B1220E8',
       borderWidth: 1.5,
-      borderColor: '#00F0FF',
-      borderRadius: 12,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
+      borderColor: theme.colors.primary,
+      borderRadius: theme.radius.round,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
     },
     climatePillText: {
-      color: '#FFFFFF',
+      color: '#F1F5F9',
       fontSize: 11,
-      fontWeight: 'bold',
+      fontWeight: theme.typography.fontWeights.bold,
     },
     targetMarker: {
-      width: 32,
-      height: 32,
+      width: 34,
+      height: 34,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.colors.surface,
-      borderRadius: 16,
-      borderWidth: 2,
-      borderColor: theme.colors.primary,
-      shadowColor: theme.colors.background,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.2,
-      shadowRadius: 4,
-      elevation: 4,
-    },
-    targetMarkerIcon: {
-      fontSize: 16,
+      backgroundColor: theme.colors.primary,
+      borderRadius: 17,
+      borderWidth: 2.5,
+      borderColor: theme.colors.white,
+      ...theme.shadows.md,
     },
     mapStatus: {
       position: 'absolute',
-      top: 12,
+      top: 16,
       alignSelf: 'center',
       flexDirection: 'row',
       alignItems: 'center',
@@ -483,11 +526,15 @@ const getStyles = (theme: any) =>
       maxWidth: '90%',
       paddingHorizontal: theme.spacing.md,
       paddingVertical: theme.spacing.sm,
-      borderRadius: theme.radius.md,
+      borderRadius: theme.radius.round,
       backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      ...theme.shadows.sm,
     },
     mapStatusText: {
       color: theme.colors.text,
-      fontSize: theme.typography.fontSizes?.xs ?? 12,
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.medium,
     },
   });

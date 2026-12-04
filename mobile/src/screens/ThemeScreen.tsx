@@ -1,71 +1,119 @@
-import React from 'react';
-import { View, Text, Pressable } from 'react-native';
+import React, { useMemo } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../context/ThemeContext';
-import { themes, ThemeName } from '../theme/themes';
+import { themes, type ThemeName, type ThemeTokens } from '../theme/themes';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import AppCard from '../components/Card/AppCard';
+import AppIcon from '../components/Icon/AppIcon';
+import { StatusBadge } from '../components/Status/StatusIndicator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Theme'>;
 
 export default function ThemeScreen({ navigation }: Props) {
-
   const { theme, themeName, setThemeName } = useTheme();
-
-  const handleThemeSelect = (name: ThemeName) => {
-    setThemeName(name);
-  };
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
   return (
     <Screen scrollable>
-      <Header title="Appearance" onBackPress={() => navigation.goBack()} />
-      <View style={{ padding: theme.spacing.md, gap: theme.spacing.lg }}>
-        <Text style={{ fontSize: theme.typography.h3, fontWeight: 'bold', color: theme.colors.text }}>
-          Select Theme
-        </Text>
-        
-        <View style={{ gap: theme.spacing.md }}>
-          {(Object.entries(themes) as [ThemeName, typeof theme][]).map(([key, t]) => {
+      <Header
+        title="Appearance"
+        subtitle="Choose your preferred visual mode"
+        onBackPress={() => navigation.goBack()}
+      />
+      <View style={styles.contentWrap}>
+        <Text style={styles.heading}>Select Theme</Text>
+
+        <View style={styles.list}>
+          {(Object.entries(themes) as [ThemeName, ThemeTokens][]).map(([key, t]) => {
             const isSelected = key === themeName;
-            
             return (
-              <Pressable
+              <AppCard
                 key={key}
-                onPress={() => handleThemeSelect(key)}
-                style={{
-                  backgroundColor: t.colors.surface,
-                  borderRadius: t.radius.lg,
-                  borderWidth: isSelected ? 2 : 1,
-                  borderColor: isSelected ? t.colors.primary : t.colors.border,
-                  padding: t.spacing.md,
-                  ...t.shadows.sm,
-                  overflow: 'hidden',
-                }}
+                onPress={() => setThemeName(key)}
+                elevation="sm"
+                style={[
+                  styles.themeCard,
+                  isSelected && styles.themeCardSelected,
+                ]}
               >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.spacing.sm }}>
-                  <Text style={{ fontSize: t.typography.h3, fontWeight: 'bold', color: t.colors.text }}>
-                    {t.name.toUpperCase()}
-                  </Text>
-                  {isSelected && (
-                    <View style={{ backgroundColor: t.colors.primarySoft, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
-                      <Text style={{ color: t.colors.primary, fontSize: 10, fontWeight: 'bold' }}>SELECTED</Text>
+                <View style={styles.headerRow}>
+                  <View style={styles.titleRow}>
+                    <View
+                      style={[
+                        styles.modeIconBox,
+                        { backgroundColor: t.colors.primarySoft },
+                      ]}
+                    >
+                      <AppIcon
+                        name={t.mode === 'dark' ? 'moon' : 'sun'}
+                        size="sm"
+                        color={t.colors.primary}
+                      />
                     </View>
-                  )}
-                </View>
-                
-                <View style={{ height: 60, backgroundColor: t.colors.background, borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.border, flexDirection: 'row', alignItems: 'center', padding: t.spacing.sm, gap: t.spacing.sm }}>
-                   <View style={{ width: 30, height: 30, borderRadius: t.radius.round, backgroundColor: t.colors.primary }} />
-                   <View style={{ flex: 1, gap: 4 }}>
-                     <View style={{ height: 8, width: '60%', backgroundColor: t.colors.text, borderRadius: 4 }} />
-                     <View style={{ height: 6, width: '40%', backgroundColor: t.colors.textSecondary, borderRadius: 3 }} />
-                   </View>
+                    <View>
+                      <Text style={styles.themeTitle}>{t.name}</Text>
+                      <Text style={styles.themeMode}>
+                        {t.mode === 'dark' ? 'Dark Mode' : 'Light Mode'}
+                      </Text>
+                    </View>
+                  </View>
+                  {isSelected ? (
+                    <StatusBadge label="Active" tone="primary" icon="check" />
+                  ) : null}
                 </View>
 
-                <Text style={{ fontSize: t.typography.body, color: t.colors.textSecondary, marginTop: t.spacing.md }}>
-                  {t.description}
-                </Text>
-              </Pressable>
+                <View
+                  style={[
+                    styles.previewBox,
+                    {
+                      backgroundColor: t.colors.background,
+                      borderColor: t.colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.previewSurface,
+                      {
+                        backgroundColor: t.colors.surface,
+                        borderColor: t.colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.previewDot,
+                        { backgroundColor: t.colors.primary },
+                      ]}
+                    />
+                    <View style={styles.previewLines}>
+                      <View
+                        style={[
+                          styles.previewLineLg,
+                          { backgroundColor: t.colors.text },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.previewLineSm,
+                          { backgroundColor: t.colors.textSecondary },
+                        ]}
+                      />
+                    </View>
+                    <View
+                      style={[
+                        styles.previewPill,
+                        { backgroundColor: t.colors.accentSoft },
+                      ]}
+                    />
+                  </View>
+                </View>
+
+                <Text style={styles.description}>{t.description}</Text>
+              </AppCard>
             );
           })}
         </View>
@@ -73,3 +121,98 @@ export default function ThemeScreen({ navigation }: Props) {
     </Screen>
   );
 }
+
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    contentWrap: {
+      padding: theme.spacing.md,
+      gap: theme.spacing.md,
+    },
+    heading: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    list: {
+      gap: theme.spacing.md,
+    },
+    themeCard: {
+      padding: theme.spacing.md,
+    },
+    themeCardSelected: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: theme.spacing.md,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+    },
+    modeIconBox: {
+      width: 38,
+      height: 38,
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    themeTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    themeMode: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    previewBox: {
+      height: 76,
+      borderRadius: theme.radius.md,
+      borderWidth: 1,
+      padding: theme.spacing.sm,
+      justifyContent: 'center',
+    },
+    previewSurface: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      padding: theme.spacing.sm,
+      borderRadius: theme.radius.sm,
+      borderWidth: 1,
+      gap: theme.spacing.sm,
+    },
+    previewDot: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+    },
+    previewLines: {
+      flex: 1,
+      gap: 6,
+    },
+    previewLineLg: {
+      height: 8,
+      width: '65%',
+      borderRadius: 4,
+    },
+    previewLineSm: {
+      height: 6,
+      width: '40%',
+      borderRadius: 3,
+    },
+    previewPill: {
+      width: 34,
+      height: 16,
+      borderRadius: 8,
+    },
+    description: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: theme.spacing.sm,
+      lineHeight: 18,
+    },
+  });

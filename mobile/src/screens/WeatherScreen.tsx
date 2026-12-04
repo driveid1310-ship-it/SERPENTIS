@@ -1,20 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
-import AppButton from '../components/Button/AppButton';
+import IconButton from '../components/Button/IconButton';
+import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import MiniBarChart from '../components/Charts/MiniBarChart';
+import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import ErrorState from '../components/Feedback/ErrorState';
+import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getWeatherRequest } from '../api/environment';
 import type { WeatherData } from '../types/environment';
@@ -22,7 +20,9 @@ import type { WeatherData } from '../types/environment';
 type Props = NativeStackScreenProps<RootStackParamList, 'Weather'>;
 
 function toDisplayTemp(tempC: number, unit: 'C' | 'F'): number {
-  return unit === 'F' ? Number(((tempC * 9) / 5 + 32).toFixed(1)) : Number(tempC.toFixed(1));
+  return unit === 'F'
+    ? Number(((tempC * 9) / 5 + 32).toFixed(1))
+    : Number(tempC.toFixed(1));
 }
 
 function formatTimeShort(iso: string | null | undefined): string {
@@ -32,9 +32,20 @@ function formatTimeShort(iso: string | null | undefined): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function resolveWeatherIcon(condition: string): AppIconName {
+  const lower = condition.toLowerCase();
+  if (lower.includes('rain') || lower.includes('drizzle') || lower.includes('shower')) {
+    return 'cloud-rain';
+  }
+  if (lower.includes('cloud') || lower.includes('overcast') || lower.includes('fog')) {
+    return 'cloud';
+  }
+  return 'sun';
+}
+
 export default function WeatherScreen({ navigation }: Props) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity, temperatureUnit, setTemperatureUnit } = useCity();
 
   const [weather, setWeather] = useState<WeatherData | null>(null);
@@ -76,6 +87,7 @@ export default function WeatherScreen({ navigation }: Props) {
     weather?.hourly24h.slice(0, 8).map((h) => ({
       label: formatTimeShort(h.time).replace(':00', ''),
       value: toDisplayTemp(h.temperatureC, temperatureUnit),
+      color: theme.colors.info,
     })) ?? [];
 
   return (
@@ -84,262 +96,479 @@ export default function WeatherScreen({ navigation }: Props) {
         title="Weather Intelligence"
         subtitle={`${selectedCity.name}, ${selectedCity.district}, ${selectedCity.state}`}
         onBackPress={() => navigation.goBack()}
+        rightSlot={
+          <IconButton
+            icon="refresh-cw"
+            onPress={() => loadWeather(true)}
+            accessibilityLabel="Refresh weather"
+            disabled={refreshing}
+            size="sm"
+            variant="surface"
+          />
+        }
       />
 
-      <View style={styles.toolbarRow}>
-        <Pressable
-          onPress={() => navigation.navigate('CitySelector')}
-          style={styles.pillBtn}
-        >
-          <Text style={styles.pillText}>📍 {selectedCity.name} ▾</Text>
-        </Pressable>
+      <View style={styles.contentWrap}>
+        <View style={styles.toolbarRow}>
+          <Pressable
+            onPress={() => navigation.navigate('CitySelector')}
+            style={styles.pillBtn}
+          >
+            <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
+            <Text style={styles.pillText}>{selectedCity.name}</Text>
+            <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
+          </Pressable>
 
-        <View style={styles.toolbarRight}>
           <Pressable
             onPress={() => setTemperatureUnit(temperatureUnit === 'C' ? 'F' : 'C')}
-            style={styles.pillBtn}
+            style={styles.unitBtn}
           >
-            <Text style={styles.pillText}>°{temperatureUnit}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => loadWeather(true)}
-            style={styles.pillBtn}
-            disabled={refreshing}
-          >
-            <Text style={styles.pillText}>{refreshing ? '↻ ...' : '↻ Refresh'}</Text>
+            <AppIcon name="thermometer" size="xs" color={theme.colors.primary} />
+            <Text style={styles.pillText}>Unit: °{temperatureUnit}</Text>
           </Pressable>
         </View>
-      </View>
 
-      {loading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-          <Text style={styles.mutedText}>Fetching weather observations...</Text>
-        </View>
-      ) : error ? (
-        <AppCard style={styles.card}>
-          <Text style={styles.errorText}>{error}</Text>
-          <AppButton label="Retry" onPress={() => loadWeather(true)} />
-        </AppCard>
-      ) : weather ? (
-        <>
-          {weather.isMockFallback ? (
-            <AppCard style={[styles.card, styles.warnCard]}>
-              <Text style={styles.warnText}>
-                Offline Demo Fallback: Live weather provider unreachable ({weather.unavailableReason || 'network unavailable'}).
-              </Text>
-            </AppCard>
-          ) : null}
+        {loading ? (
+          <SkeletonList count={3} />
+        ) : error ? (
+          <ErrorState message={error} onRetry={() => loadWeather(true)} />
+        ) : weather ? (
+          <>
+            {weather.isMockFallback ? (
+              <AppCard style={styles.warnCard}>
+                <View style={styles.warnRow}>
+                  <AppIcon name="alert-triangle" size="sm" color={theme.colors.warning} />
+                  <Text style={styles.warnText}>
+                    Offline Demo Fallback: Live weather provider unreachable (
+                    {weather.unavailableReason || 'network unavailable'}).
+                  </Text>
+                </View>
+              </AppCard>
+            ) : null}
 
-          <AppCard style={styles.card}>
-            <View style={styles.heroTop}>
-              <View>
-                <Text style={styles.eyebrow}>
-                  {weather.dataType.toUpperCase()} • {weather.provider}
-                </Text>
-                <Text style={styles.heroTemp}>
-                  {toDisplayTemp(weather.current.temperatureC, temperatureUnit)}°{temperatureUnit}
-                </Text>
-                <Text style={styles.conditionText}>{weather.current.condition}</Text>
-                <Text style={styles.mutedText}>
-                  Feels like {toDisplayTemp(weather.current.feelsLikeC, temperatureUnit)}°{temperatureUnit}
-                  {weather.current.heatIndexC !== null
-                    ? ` • Heat Index ${toDisplayTemp(weather.current.heatIndexC, temperatureUnit)}°${temperatureUnit}`
-                    : ''}
-                </Text>
+            <AppCard elevation="md" style={styles.heroCard}>
+              <View style={styles.heroHeaderRow}>
+                <StatusBadge
+                  label={`${weather.dataType.toUpperCase()} • ${weather.provider}`}
+                  tone="info"
+                />
+                {weather.isStale ? <StatusBadge label="Stale" tone="warning" /> : null}
               </View>
-            </View>
 
-            <Text style={styles.timestampText}>
-              Observed: {new Date(weather.observationTimestamp).toLocaleString()}
-              {weather.isStale ? ' (Stale)' : ''}
-            </Text>
-          </AppCard>
+              <View style={styles.heroMainRow}>
+                <View style={styles.heroTempWrap}>
+                  <Text style={styles.heroTemp}>
+                    {toDisplayTemp(weather.current.temperatureC, temperatureUnit)}°
+                    {temperatureUnit}
+                  </Text>
+                  <Text style={styles.conditionText}>{weather.current.condition}</Text>
+                  <Text style={styles.mutedText}>
+                    Feels like {toDisplayTemp(weather.current.feelsLikeC, temperatureUnit)}°
+                    {temperatureUnit}
+                    {weather.current.heatIndexC !== null
+                      ? ` • Heat Index ${toDisplayTemp(weather.current.heatIndexC, temperatureUnit)}°${temperatureUnit}`
+                      : ''}
+                  </Text>
+                </View>
+                <View style={styles.heroIconCircle}>
+                  <AppIcon
+                    name={resolveWeatherIcon(weather.current.condition)}
+                    size="xl"
+                    color={theme.colors.info}
+                  />
+                </View>
+              </View>
 
-          <View style={styles.metricsGrid}>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>Humidity</Text>
-              <Text style={styles.metricVal}>{weather.current.humidityPct}%</Text>
-              <Text style={styles.metricSub}>
-                Dew Pt {weather.current.dewPointC !== null ? `${toDisplayTemp(weather.current.dewPointC, temperatureUnit)}°` : '—'}
+              <Text style={styles.timestampText}>
+                Observed: {new Date(weather.observationTimestamp).toLocaleString()}
               </Text>
             </AppCard>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>Wind</Text>
-              <Text style={styles.metricVal}>{weather.current.windSpeedKmh.toFixed(1)} km/h</Text>
-              <Text style={styles.metricSub}>
-                Gusts {weather.current.windGustsKmh !== null ? `${weather.current.windGustsKmh.toFixed(1)} km/h` : '—'}
-              </Text>
-            </AppCard>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>Pressure</Text>
-              <Text style={styles.metricVal}>
-                {weather.current.pressureHpa !== null ? `${Math.round(weather.current.pressureHpa)} hPa` : '—'}
-              </Text>
-              <Text style={styles.metricSub}>
-                Cloud {weather.current.cloudCoverPct !== null ? `${weather.current.cloudCoverPct}%` : '—'}
-              </Text>
-            </AppCard>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>UV & Visibility</Text>
-              <Text style={styles.metricVal}>
-                UV {weather.current.uvIndex !== null ? weather.current.uvIndex.toFixed(1) : '—'}
-              </Text>
-              <Text style={styles.metricSub}>
-                Vis {weather.current.visibilityMeters !== null ? `${(weather.current.visibilityMeters / 1000).toFixed(1)} km` : '—'}
-              </Text>
-            </AppCard>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>Precipitation</Text>
-              <Text style={styles.metricVal}>{weather.current.precipitationMm.toFixed(1)} mm</Text>
-              <Text style={styles.metricSub}>
-                Rain Prob {weather.daily7d[0]?.precipitationProbabilityMaxPct ?? 0}%
-              </Text>
-            </AppCard>
-            <AppCard style={styles.metricTile}>
-              <Text style={styles.metricLabel}>Sun & Daylight</Text>
-              <Text style={styles.metricVal}>
-                {weather.current.daylightDurationHours !== null
-                  ? `${weather.current.daylightDurationHours.toFixed(1)} hrs`
-                  : '—'}
-              </Text>
-              <Text style={styles.metricSub}>
-                ↑ {formatTimeShort(weather.current.sunrise)} ↓ {formatTimeShort(weather.current.sunset)}
-              </Text>
-            </AppCard>
-          </View>
 
-          <AppCard style={styles.card}>
-            <MiniBarChart
-              title="Next 24h Temperature Forecast"
-              unit={`°${temperatureUnit}`}
-              items={hourlyChartItems}
-            />
-          </AppCard>
-
-          <Text style={styles.sectionTitle}>HOURLY FORECAST (24H)</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hourlyStrip}>
-            {weather.hourly24h.slice(0, 12).map((h) => (
-              <AppCard key={h.time} style={styles.hourlyCard}>
-                <Text style={styles.hourlyTime}>{formatTimeShort(h.time)}</Text>
-                <Text style={styles.hourlyTemp}>
-                  {toDisplayTemp(h.temperatureC, temperatureUnit)}°
-                </Text>
-                <Text style={styles.hourlyCond} numberOfLines={1}>
-                  {h.condition}
-                </Text>
-                <Text style={styles.hourlyRain}>
-                  💧 {h.precipitationProbabilityPct ?? 0}%
+            <View style={styles.metricsGrid}>
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="droplets" size="xs" color={theme.colors.info} />
+                  <Text style={styles.metricLabel}>Humidity</Text>
+                </View>
+                <Text style={styles.metricVal}>{weather.current.humidityPct}%</Text>
+                <Text style={styles.metricSub}>
+                  Dew Pt{' '}
+                  {weather.current.dewPointC !== null
+                    ? `${toDisplayTemp(weather.current.dewPointC, temperatureUnit)}°`
+                    : '—'}
                 </Text>
               </AppCard>
-            ))}
-          </ScrollView>
 
-          <Text style={styles.sectionTitle}>7-DAY FORECAST</Text>
-          <AppCard style={styles.card}>
-            {weather.daily7d.length === 0 ? (
-              <Text style={styles.mutedText}>7-day forecast unavailable.</Text>
-            ) : (
-              weather.daily7d.map((d, idx) => (
-                <View
-                  key={d.date}
-                  style={[
-                    styles.dailyRow,
-                    idx < weather.daily7d.length - 1 && styles.rowDivider,
-                  ]}
-                >
-                  <View style={styles.dailyLeft}>
-                    <Text style={styles.dailyDate}>{d.date}</Text>
-                    <Text style={styles.mutedText}>{d.condition}</Text>
-                  </View>
-                  <View style={styles.dailyRight}>
-                    <Text style={styles.dailyRain}>
-                      💧 {d.precipitationProbabilityMaxPct ?? 0}% ({(d.precipitationSumMm ?? 0).toFixed(1)} mm)
-                    </Text>
-                    <Text style={styles.dailyTemps}>
-                      {toDisplayTemp(d.tempMinC, temperatureUnit)}° / {toDisplayTemp(d.tempMaxC, temperatureUnit)}°
-                    </Text>
-                  </View>
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="wind" size="xs" color={theme.colors.primary} />
+                  <Text style={styles.metricLabel}>Wind</Text>
                 </View>
-              ))
-            )}
-          </AppCard>
+                <Text style={styles.metricVal}>
+                  {weather.current.windSpeedKmh.toFixed(1)} km/h
+                </Text>
+                <Text style={styles.metricSub}>
+                  Gusts{' '}
+                  {weather.current.windGustsKmh !== null
+                    ? `${weather.current.windGustsKmh.toFixed(1)} km/h`
+                    : '—'}
+                </Text>
+              </AppCard>
 
-          <Text style={styles.attributionText}>{weather.attribution}</Text>
-        </>
-      ) : null}
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="gauge" size="xs" color={theme.colors.primary} />
+                  <Text style={styles.metricLabel}>Pressure</Text>
+                </View>
+                <Text style={styles.metricVal}>
+                  {weather.current.pressureHpa !== null
+                    ? `${Math.round(weather.current.pressureHpa)} hPa`
+                    : '—'}
+                </Text>
+                <Text style={styles.metricSub}>
+                  Cloud{' '}
+                  {weather.current.cloudCoverPct !== null
+                    ? `${weather.current.cloudCoverPct}%`
+                    : '—'}
+                </Text>
+              </AppCard>
+
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="eye" size="xs" color={theme.colors.info} />
+                  <Text style={styles.metricLabel}>UV & Visibility</Text>
+                </View>
+                <Text style={styles.metricVal}>
+                  UV {weather.current.uvIndex !== null ? weather.current.uvIndex.toFixed(1) : '—'}
+                </Text>
+                <Text style={styles.metricSub}>
+                  Vis{' '}
+                  {weather.current.visibilityMeters !== null
+                    ? `${(weather.current.visibilityMeters / 1000).toFixed(1)} km`
+                    : '—'}
+                </Text>
+              </AppCard>
+
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="cloud-rain" size="xs" color={theme.colors.info} />
+                  <Text style={styles.metricLabel}>Precipitation</Text>
+                </View>
+                <Text style={styles.metricVal}>
+                  {weather.current.precipitationMm.toFixed(1)} mm
+                </Text>
+                <Text style={styles.metricSub}>
+                  Rain Prob {weather.daily7d[0]?.precipitationProbabilityMaxPct ?? 0}%
+                </Text>
+              </AppCard>
+
+              <AppCard style={styles.metricTile}>
+                <View style={styles.metricTop}>
+                  <AppIcon name="sun" size="xs" color={theme.colors.warning} />
+                  <Text style={styles.metricLabel}>Daylight</Text>
+                </View>
+                <Text style={styles.metricVal}>
+                  {weather.current.daylightDurationHours !== null
+                    ? `${weather.current.daylightDurationHours.toFixed(1)} hrs`
+                    : '—'}
+                </Text>
+                <Text style={styles.metricSub}>
+                  {formatTimeShort(weather.current.sunrise)} –{' '}
+                  {formatTimeShort(weather.current.sunset)}
+                </Text>
+              </AppCard>
+            </View>
+
+            <AppCard style={styles.sectionCard}>
+              <MiniBarChart
+                title="Next 24h Temperature Forecast"
+                unit={`°${temperatureUnit}`}
+                items={hourlyChartItems}
+              />
+            </AppCard>
+
+            <SectionHeader title="Hourly Forecast" subtitle="Next 12 intervals" />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.hourlyStrip}
+            >
+              {weather.hourly24h.slice(0, 12).map((h) => (
+                <AppCard key={h.time} style={styles.hourlyCard}>
+                  <Text style={styles.hourlyTime}>{formatTimeShort(h.time)}</Text>
+                  <Text style={styles.hourlyTemp}>
+                    {toDisplayTemp(h.temperatureC, temperatureUnit)}°
+                  </Text>
+                  <Text style={styles.hourlyCond} numberOfLines={1}>
+                    {h.condition}
+                  </Text>
+                  <View style={styles.rainRow}>
+                    <AppIcon name="droplets" size={11} color={theme.colors.info} />
+                    <Text style={styles.hourlyRain}>
+                      {h.precipitationProbabilityPct ?? 0}%
+                    </Text>
+                  </View>
+                </AppCard>
+              ))}
+            </ScrollView>
+
+            <SectionHeader title="7-Day Forecast" style={styles.dailyHeader} />
+            <AppCard style={styles.sectionCard}>
+              {weather.daily7d.length === 0 ? (
+                <Text style={styles.mutedText}>7-day forecast unavailable.</Text>
+              ) : (
+                weather.daily7d.map((d, idx) => (
+                  <View
+                    key={d.date}
+                    style={[
+                      styles.dailyRow,
+                      idx < weather.daily7d.length - 1 && styles.rowDivider,
+                    ]}
+                  >
+                    <View style={styles.dailyLeft}>
+                      <Text style={styles.dailyDate}>{d.date}</Text>
+                      <Text style={styles.mutedText}>{d.condition}</Text>
+                    </View>
+                    <View style={styles.dailyRight}>
+                      <View style={styles.rainRow}>
+                        <AppIcon name="droplets" size={11} color={theme.colors.info} />
+                        <Text style={styles.dailyRain}>
+                          {d.precipitationProbabilityMaxPct ?? 0}% (
+                          {(d.precipitationSumMm ?? 0).toFixed(1)} mm)
+                        </Text>
+                      </View>
+                      <Text style={styles.dailyTemps}>
+                        {toDisplayTemp(d.tempMinC, temperatureUnit)}° /{' '}
+                        {toDisplayTemp(d.tempMaxC, temperatureUnit)}°
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </AppCard>
+
+            <Text style={styles.attributionText}>{weather.attribution}</Text>
+          </>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
+    contentWrap: {
+      padding: theme.spacing.md,
+    },
     toolbarRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingHorizontal: theme.spacing.md,
       marginBottom: theme.spacing.md,
+      gap: theme.spacing.sm,
     },
-    toolbarRight: { flexDirection: 'row', gap: 8 },
     pillBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
       paddingHorizontal: 12,
-      paddingVertical: 6,
+      paddingVertical: 7,
       borderRadius: theme.radius.round,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.border,
     },
-    pillText: { color: theme.colors.primary, fontSize: 12, fontWeight: 'bold' },
-    centerBox: { padding: theme.spacing.xl, alignItems: 'center', gap: 12 },
-    card: { marginHorizontal: theme.spacing.md, marginBottom: theme.spacing.md, padding: theme.spacing.md },
-    warnCard: { borderColor: '#F59E0B', borderWidth: 1 },
-    warnText: { color: '#F59E0B', fontSize: 12 },
-    errorText: { color: '#EF4444', marginBottom: 12 },
-    heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    eyebrow: { fontSize: 11, color: theme.colors.primary, fontWeight: 'bold', marginBottom: 4 },
-    heroTemp: { fontSize: 44, fontWeight: '900', color: theme.colors.text },
-    conditionText: { fontSize: 18, fontWeight: '600', color: theme.colors.text, marginTop: 2 },
-    mutedText: { fontSize: 12, color: theme.colors.textSecondary },
-    timestampText: { fontSize: 11, color: theme.colors.textTertiary, marginTop: 10 },
+    unitBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: theme.radius.round,
+      backgroundColor: theme.colors.primarySoft,
+      borderWidth: 1,
+      borderColor: theme.colors.primary + '44',
+    },
+    pillText: {
+      color: theme.colors.text,
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+    },
+    warnCard: {
+      borderColor: theme.colors.warning + '66',
+      backgroundColor: theme.colors.warningSoft,
+      marginBottom: theme.spacing.md,
+    },
+    warnRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+    },
+    warnText: {
+      flex: 1,
+      color: theme.colors.warning,
+      fontSize: theme.typography.fontSizes.xs,
+      lineHeight: 18,
+    },
+    heroCard: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.lg,
+    },
+    heroHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: theme.spacing.md,
+    },
+    heroMainRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    heroTempWrap: {
+      flex: 1,
+      paddingRight: theme.spacing.md,
+    },
+    heroTemp: {
+      fontSize: 42,
+      fontWeight: theme.typography.fontWeights.heavy,
+      color: theme.colors.text,
+      letterSpacing: -1,
+    },
+    conditionText: {
+      fontSize: theme.typography.fontSizes.lg,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      marginTop: 2,
+    },
+    mutedText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 4,
+    },
+    heroIconCircle: {
+      width: 68,
+      height: 68,
+      borderRadius: 34,
+      backgroundColor: theme.colors.infoSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    timestampText: {
+      fontSize: 11,
+      color: theme.colors.textTertiary,
+      marginTop: theme.spacing.md,
+    },
     metricsGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      paddingHorizontal: theme.spacing.md,
       justifyContent: 'space-between',
-      gap: 8,
+      marginBottom: theme.spacing.sm,
+    },
+    metricTile: {
+      width: '48.5%',
+      padding: theme.spacing.md,
+      marginBottom: theme.spacing.sm,
+    },
+    metricTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 6,
+    },
+    metricLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
+    metricVal: {
+      fontSize: theme.typography.fontSizes.lg,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    metricSub: {
+      fontSize: 11,
+      color: theme.colors.textTertiary,
+      marginTop: 2,
+    },
+    sectionCard: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    hourlyStrip: {
       marginBottom: theme.spacing.md,
     },
-    metricTile: { width: '48%', padding: theme.spacing.md },
-    metricLabel: { fontSize: 11, color: theme.colors.textSecondary, marginBottom: 4 },
-    metricVal: { fontSize: 18, fontWeight: 'bold', color: theme.colors.text },
-    metricSub: { fontSize: 11, color: theme.colors.textTertiary, marginTop: 2 },
-    sectionTitle: {
-      fontSize: 12,
-      fontWeight: 'bold',
+    hourlyCard: {
+      width: 100,
+      padding: theme.spacing.sm,
+      marginRight: theme.spacing.sm,
+      alignItems: 'center',
+    },
+    hourlyTime: {
+      fontSize: 11,
       color: theme.colors.textSecondary,
-      marginHorizontal: theme.spacing.md,
-      marginBottom: theme.spacing.sm,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
+    hourlyTemp: {
+      fontSize: theme.typography.fontSizes.lg,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginVertical: 4,
+    },
+    hourlyCond: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+    },
+    rainRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: 4,
+    },
+    hourlyRain: {
+      fontSize: 11,
+      color: theme.colors.info,
+      fontWeight: theme.typography.fontWeights.semibold,
+    },
+    dailyHeader: {
       marginTop: theme.spacing.xs,
     },
-    hourlyStrip: { paddingLeft: theme.spacing.md, marginBottom: theme.spacing.md },
-    hourlyCard: { width: 96, padding: theme.spacing.sm, marginRight: 8, alignItems: 'center' },
-    hourlyTime: { fontSize: 11, color: theme.colors.textSecondary },
-    hourlyTemp: { fontSize: 18, fontWeight: 'bold', color: theme.colors.text, marginVertical: 4 },
-    hourlyCond: { fontSize: 10, color: theme.colors.textSecondary },
-    hourlyRain: { fontSize: 10, color: theme.colors.primary, marginTop: 4 },
-    dailyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10 },
-    rowDivider: { borderBottomWidth: 1, borderBottomColor: theme.colors.border },
-    dailyLeft: { flex: 1 },
-    dailyRight: { alignItems: 'flex-end' },
-    dailyDate: { fontSize: 14, fontWeight: 'bold', color: theme.colors.text },
-    dailyRain: { fontSize: 11, color: theme.colors.primary },
-    dailyTemps: { fontSize: 14, fontWeight: 'bold', color: theme.colors.text, marginTop: 2 },
+    dailyRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 12,
+    },
+    rowDivider: {
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.border,
+    },
+    dailyLeft: {
+      flex: 1,
+    },
+    dailyRight: {
+      alignItems: 'flex-end',
+    },
+    dailyDate: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    dailyRain: {
+      fontSize: 11,
+      color: theme.colors.info,
+    },
+    dailyTemps: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginTop: 2,
+    },
     attributionText: {
       fontSize: 11,
       color: theme.colors.textTertiary,
       textAlign: 'center',
-      marginBottom: theme.spacing.xl,
-      paddingHorizontal: theme.spacing.md,
+      marginTop: theme.spacing.xs,
+      marginBottom: theme.spacing.lg,
     },
   });

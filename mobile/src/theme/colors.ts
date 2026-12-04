@@ -1,33 +1,46 @@
+export const AqiPalette = {
+  good: '#16A34A',
+  satisfactory: '#84CC16',
+  moderate: '#EAB308',
+  poor: '#F97316',
+  veryPoor: '#EF4444',
+  severe: '#991B1B',
+} as const;
+
 const Colors = {
-  primary: '#176B5B',
-  primaryDark: '#115044',
-  primaryLight: '#E6F3EF',
+  // Brand — Refined Civic Teal & Navy
+  primary: '#14B8A6',
+  primaryDark: '#0D9488',
+  primaryLight: '#CCFBF1',
+  primarySoft: 'rgba(20, 184, 166, 0.14)',
 
-  secondary: '#C89B3C',
-  secondaryLight: '#F7EED8',
+  secondary: '#38BDF8',
+  secondaryLight: '#E0F2FE',
 
-  accent: '#176B5B',
+  accent: '#38BDF8',
+  accentSoft: 'rgba(56, 189, 248, 0.14)',
 
-  background: '#F7F5F0',
-  surface: '#FFFFFF',
-  surfaceLight: '#F0EEE8',
+  background: '#0B1220',
+  surface: '#111B2E',
+  surfaceElevated: '#17243C',
+  surfaceLight: '#17243C',
 
-  border: '#E2DED5',
+  border: '#1E2D45',
 
-  textPrimary: '#1D2925',
-  textSecondary: '#68736F',
-  textMuted: '#8A938F',
-  placeholder: '#9AA29E',
+  textPrimary: '#F1F5F9',
+  textSecondary: '#94A3B8',
+  textMuted: '#64748B',
+  placeholder: '#64748B',
 
-  success: '#2E8B57',
-  warning: '#D99022',
-  error: '#C94A4A',
-  danger: '#C94A4A',
-  info: '#3B82F6',
+  success: '#22C55E',
+  warning: '#F59E0B',
+  error: '#EF4444',
+  danger: '#EF4444',
+  info: '#38BDF8',
+  sos: '#DC2626',
 
   white: '#FFFFFF',
   black: '#000000',
-
   transparent: 'transparent',
 };
 

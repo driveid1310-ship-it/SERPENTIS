@@ -1,24 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Image,
-  ActivityIndicator,
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
+import AppCard from '../components/Card/AppCard';
+import IconButton from '../components/Button/IconButton';
+import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
+import { SectionHeader, StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
+import { SkeletonCard } from '../components/Feedback/SkeletonLoader';
+import EmptyState from '../components/Feedback/EmptyState';
 import { useAuth } from '../hooks/useAuth';
 import { useTrendingReports } from '../hooks/useTrendingReports';
 import { useRecentReports } from '../hooks/useRecentReports';
 import { useNotifications } from '../hooks/useNotifications';
 import type { ReportStatus } from '../types/report';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getUnifiedOverviewRequest } from '../api/environment';
 import type { UnifiedOverviewData } from '../types/environment';
@@ -26,17 +31,25 @@ import { ensureNotificationPermissionOnce } from '../utils/notificationPermissio
 
 type HomeScreenProps = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
-const quickActions = [
-  { title: 'Weather', subtitle: 'Forecast & heat index', icon: '☀️' },
-  { title: 'Air Quality', subtitle: 'CPCB AQI & pollutants', icon: '🌬️' },
-  { title: 'Alerts', subtitle: 'Climate risk warnings', icon: '⚠️' },
-  { title: 'Monitoring', subtitle: 'Noise, water & waste', icon: '🔬' },
-  { title: 'Analytics', subtitle: 'Trends & resolution', icon: '📈' },
-  { title: 'AI Assistant', subtitle: 'Ask about your city', icon: '🤖' },
-  { title: 'Smart Hub', subtitle: 'Scores, solar & carbon', icon: '🧠' },
-  { title: 'Dashboard', subtitle: 'City statistics', icon: '📊' },
-  { title: 'Places', subtitle: 'Explore nearby places', icon: '📍' },
-  { title: 'SOS', subtitle: 'Get emergency help', icon: '🚨' },
+interface QuickActionItem {
+  title: string;
+  subtitle: string;
+  icon: AppIconName;
+  route: keyof RootStackParamList;
+  tone?: 'primary' | 'info' | 'warning' | 'danger' | 'success';
+}
+
+const QUICK_ACTIONS: QuickActionItem[] = [
+  { title: 'Weather', subtitle: 'Forecast & heat index', icon: 'sun', route: 'Weather', tone: 'info' },
+  { title: 'Air Quality', subtitle: 'CPCB AQI & pollutants', icon: 'wind', route: 'AirQuality', tone: 'primary' },
+  { title: 'Alerts', subtitle: 'Climate risk warnings', icon: 'alert-triangle', route: 'EnvironmentalAlerts', tone: 'warning' },
+  { title: 'Monitoring', subtitle: 'Noise, water & waste', icon: 'activity', route: 'EnvironmentalMonitoring', tone: 'success' },
+  { title: 'Analytics', subtitle: 'Trends & resolution', icon: 'trending-up', route: 'EnvironmentalAnalytics', tone: 'info' },
+  { title: 'AI Assistant', subtitle: 'Ask about your city', icon: 'bot', route: 'CityAssistant', tone: 'primary' },
+  { title: 'Smart Hub', subtitle: 'Scores, solar & carbon', icon: 'sparkles', route: 'CityIntelligence', tone: 'primary' },
+  { title: 'Dashboard', subtitle: 'City statistics', icon: 'bar-chart', route: 'Dashboard', tone: 'info' },
+  { title: 'Places', subtitle: 'Public services nearby', icon: 'building', route: 'Places', tone: 'primary' },
+  { title: 'Emergency SOS', subtitle: 'Immediate assistance', icon: 'shield-alert', route: 'SOS', tone: 'danger' },
 ];
 
 const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
@@ -46,38 +59,30 @@ const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
   rejected: 'Rejected',
 };
 
+const REPORT_STATUS_TONE: Record<ReportStatus, StatusTone> = {
+  pending: 'warning',
+  'in-progress': 'info',
+  resolved: 'success',
+  rejected: 'danger',
+};
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-// Smallest safe relative-time formatter — no new dependency, plain Date
-// math only, same approach already used on Notifications/SOS.
 function formatRelativeTime(createdAt: string): string {
   const createdTimestamp = new Date(createdAt).getTime();
-
-  if (Number.isNaN(createdTimestamp)) {
-    return '';
-  }
-
+  if (Number.isNaN(createdTimestamp)) return '';
   const elapsedMs = Date.now() - createdTimestamp;
-
-  if (elapsedMs < MINUTE_MS) {
-    return 'Just now';
-  }
-  if (elapsedMs < HOUR_MS) {
-    return `${Math.floor(elapsedMs / MINUTE_MS)}m ago`;
-  }
-  if (elapsedMs < DAY_MS) {
-    return `${Math.floor(elapsedMs / HOUR_MS)}h ago`;
-  }
+  if (elapsedMs < MINUTE_MS) return 'Just now';
+  if (elapsedMs < HOUR_MS) return `${Math.floor(elapsedMs / MINUTE_MS)}m ago`;
+  if (elapsedMs < DAY_MS) return `${Math.floor(elapsedMs / HOUR_MS)}h ago`;
   return `${Math.floor(elapsedMs / DAY_MS)}d ago`;
 }
 
-export default function HomeScreen({
-  navigation,
-}: HomeScreenProps) {
+export default function HomeScreen({ navigation }: HomeScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity, temperatureUnit } = useCity();
   const [climateOverview, setClimateOverview] = useState<UnifiedOverviewData | null>(null);
   const { user, refreshUser } = useAuth();
@@ -102,11 +107,6 @@ export default function HomeScreen({
     (notification) => !notification.isRead,
   ).length;
 
-  // Both report hooks and the notifications hook fetch once on mount only.
-  // Without this, returning to Home after submitting a new report (or
-  // reading notifications elsewhere) would keep showing stale data until
-  // the app fully remounts. refreshUser() re-fetches the current user via
-  // the same GET /auth/me path, so Trust Score updates too.
   useFocusEffect(
     useCallback(() => {
       refetchTrending();
@@ -120,10 +120,34 @@ export default function HomeScreen({
           }
         })
         .catch(() => {});
-    }, [refetchTrending, refetchRecent, refetchNotifications, refreshUser, selectedCity.slug, temperatureUnit]),
+    }, [
+      refetchTrending,
+      refetchRecent,
+      refetchNotifications,
+      refreshUser,
+      selectedCity.slug,
+      temperatureUnit,
+    ]),
   );
 
   const firstName = user?.fullName?.split(' ')[0] || 'Citizen';
+  const trustScore = Math.min(Math.max(user?.trustScore ?? 0, 0), 100);
+  const alertCount = climateOverview?.alerts.length ?? 0;
+
+  const getActionToneColors = (tone: QuickActionItem['tone']) => {
+    switch (tone) {
+      case 'danger':
+        return { fg: theme.colors.error, bg: theme.colors.errorSoft };
+      case 'warning':
+        return { fg: theme.colors.warning, bg: theme.colors.warningSoft };
+      case 'success':
+        return { fg: theme.colors.success, bg: theme.colors.successSoft };
+      case 'info':
+        return { fg: theme.colors.info, bg: theme.colors.infoSoft };
+      default:
+        return { fg: theme.colors.primary, bg: theme.colors.primarySoft };
+    }
+  };
 
   return (
     <Screen>
@@ -131,76 +155,84 @@ export default function HomeScreen({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
+        {/* Top Bar */}
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerLeft}>
             <View style={styles.brandLockup}>
-              <Image 
-                source={require('../assets/images/serpentis-logo-transparent.png')} 
+              <Image
+                source={require('../assets/images/serpentis-logo-transparent.png')}
                 style={styles.headerLogo}
-                resizeMode="contain" 
+                resizeMode="contain"
               />
               <Text style={styles.eyebrow}>SERPENTIS</Text>
             </View>
-            <Text style={styles.greeting}>Hello, {firstName}</Text>
+            <Text style={styles.greeting} numberOfLines={1}>
+              Hello, {firstName}
+            </Text>
             <Text style={styles.subtitle}>
-              Stay informed. Stay connected.
+              Civic & climate intelligence for your city
             </Text>
           </View>
 
           <View style={styles.headerActions}>
-            <Pressable
+            <IconButton
+              icon="bell"
               onPress={() => navigation.navigate('Notifications')}
-              style={({ pressed }) => [
-                styles.notificationButton,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
               accessibilityLabel="Notifications"
-            >
-              <Text style={styles.notificationIcon}>{'\uD83D\uDD14'}</Text>
-              {unreadNotificationCount > 0 ? (
-                <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText}>
-                    {unreadNotificationCount > 9
-                      ? '9+'
-                      : unreadNotificationCount}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
+              badgeCount={unreadNotificationCount}
+              variant="surface"
+              size="md"
+            />
           </View>
         </View>
 
         {/* City Climate & Intelligence Overview */}
-        <View style={styles.climateCard}>
+        <AppCard elevation="md" style={styles.climateCard}>
           <View style={styles.climateTopRow}>
             <Pressable
               onPress={() => navigation.navigate('CitySelector')}
-              style={styles.citySelectorChip}
+              style={({ pressed }) => [
+                styles.citySelectorChip,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Select city"
             >
-              <Text style={styles.citySelectorText}>
-                📍 {selectedCity.name}, {selectedCity.state} ▾
+              <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
+              <Text style={styles.citySelectorText} numberOfLines={1}>
+                {selectedCity.name}, {selectedCity.state}
               </Text>
+              <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
             </Pressable>
+
             <Pressable
               onPress={() => navigation.navigate('EnvironmentalAlerts')}
-              style={styles.alertChip}
+              hitSlop={6}
             >
-              <Text style={styles.alertChipText}>
-                {climateOverview
-                  ? `${climateOverview.alerts.length} Alert${climateOverview.alerts.length === 1 ? '' : 's'}`
-                  : 'Alerts'}
-              </Text>
+              <StatusBadge
+                label={
+                  climateOverview
+                    ? `${alertCount} Alert${alertCount === 1 ? '' : 's'}`
+                    : 'Alerts'
+                }
+                tone={alertCount > 0 ? 'warning' : 'success'}
+                icon={alertCount > 0 ? 'alert-triangle' : 'shield-check'}
+              />
             </Pressable>
           </View>
 
           <View style={styles.climateStatsRow}>
             <Pressable
-              style={styles.climateStatBox}
+              style={({ pressed }) => [
+                styles.climateStatBox,
+                pressed && styles.pressed,
+              ]}
               onPress={() => navigation.navigate('Weather')}
             >
-              <Text style={styles.climateStatLabel}>WEATHER</Text>
+              <View style={styles.climateStatIconRow}>
+                <AppIcon name="sun" size="xs" color={theme.colors.info} />
+                <Text style={styles.climateStatLabel}>WEATHER</Text>
+              </View>
               <Text style={styles.climateStatValue}>
                 {climateOverview
                   ? `${climateOverview.weather.display.temperature}°${temperatureUnit}`
@@ -212,14 +244,22 @@ export default function HomeScreen({
             </Pressable>
 
             <Pressable
-              style={styles.climateStatBox}
+              style={({ pressed }) => [
+                styles.climateStatBox,
+                pressed && styles.pressed,
+              ]}
               onPress={() => navigation.navigate('AirQuality')}
             >
-              <Text style={styles.climateStatLabel}>CPCB AQI</Text>
+              <View style={styles.climateStatIconRow}>
+                <AppIcon name="wind" size="xs" color={theme.colors.primary} />
+                <Text style={styles.climateStatLabel}>CPCB AQI</Text>
+              </View>
               <Text
                 style={[
                   styles.climateStatValue,
-                  climateOverview ? { color: climateOverview.airQuality.aqiColorHex } : null,
+                  climateOverview?.airQuality.aqiColorHex
+                    ? { color: climateOverview.airQuality.aqiColorHex }
+                    : null,
                 ]}
               >
                 {climateOverview?.airQuality.overallAqi ?? '—'}
@@ -230,10 +270,16 @@ export default function HomeScreen({
             </Pressable>
 
             <Pressable
-              style={styles.climateStatBox}
+              style={({ pressed }) => [
+                styles.climateStatBox,
+                pressed && styles.pressed,
+              ]}
               onPress={() => navigation.navigate('CityIntelligence')}
             >
-              <Text style={styles.climateStatLabel}>ENV SCORE</Text>
+              <View style={styles.climateStatIconRow}>
+                <AppIcon name="activity" size="xs" color={theme.colors.success} />
+                <Text style={styles.climateStatLabel}>ENV SCORE</Text>
+              </View>
               <Text style={styles.climateStatValue}>
                 {climateOverview?.scores.environmentalHealth.score ?? '—'}
               </Text>
@@ -242,165 +288,137 @@ export default function HomeScreen({
               </Text>
             </Pressable>
           </View>
-        </View>
+        </AppCard>
 
-        {/* Trust Score */}
-        <View style={styles.trustCard}>
+        {/* Community Trust Score */}
+        <AppCard elevation="sm" style={styles.trustCard}>
           <View style={styles.trustTopRow}>
-            <View>
-              <Text style={styles.cardEyebrow}>COMMUNITY TRUST</Text>
-              <Text style={styles.trustTitle}>Your Trust Score</Text>
+            <View style={styles.trustTitleGroup}>
+              <StatusBadge label="COMMUNITY TRUST" tone="primary" icon="shield-check" />
+              <Text style={styles.trustTitle}>Your Civic Reputation</Text>
             </View>
 
-            <View style={styles.scoreCircle}>
+            <View style={styles.scoreBadge}>
               <Text style={styles.scoreValue}>{user?.trustScore ?? 0}</Text>
               <Text style={styles.scoreLabel}>/100</Text>
             </View>
           </View>
 
           <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  width: `${Math.min(
-                    Math.max(user?.trustScore ?? 0, 0),
-                    100,
-                  )}%`,
-                },
-              ]}
-            />
+            <View style={[styles.progressFill, { width: `${trustScore}%` }]} />
           </View>
 
-          <Text style={styles.trustDescription}>
-            Your reports and community activity are helping make the
-            neighbourhood better.
-          </Text>
-          <Pressable onPress={() => navigation.navigate('Leaderboard')} style={styles.leaderboardLink}>
-            <Text style={styles.leaderboardLinkText}>View Leaderboard →</Text>
-          </Pressable>
-        </View>
+          <View style={styles.trustFooterRow}>
+            <Text style={styles.trustDescription}>
+              Verified reports and community participation strengthen neighborhood resilience.
+            </Text>
+            <Pressable
+              onPress={() => navigation.navigate('Leaderboard')}
+              style={styles.leaderboardLink}
+              hitSlop={6}
+            >
+              <Text style={styles.leaderboardLinkText}>Leaderboard</Text>
+              <AppIcon name="arrow-right" size="xs" color={theme.colors.primary} />
+            </Pressable>
+          </View>
+        </AppCard>
 
         {/* Quick Actions */}
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>Quick Actions</Text>
-            <Text style={styles.sectionSubtitle}>
-              What would you like to do?
-            </Text>
-          </View>
-        </View>
+        <SectionHeader
+          title="City Services & Tools"
+          subtitle="Explore live telemetry, civic reporting & insights"
+          style={styles.sectionSpacing}
+        />
 
         <View style={styles.actionsGrid}>
-          {quickActions.map((action) => (
-            <Pressable
-              key={action.title}
-              onPress={() => {
-                const routeMap: Record<string, keyof RootStackParamList> = {
-                  Weather: 'Weather',
-                  'Air Quality': 'AirQuality',
-                  Alerts: 'EnvironmentalAlerts',
-                  Monitoring: 'EnvironmentalMonitoring',
-                  Analytics: 'EnvironmentalAnalytics',
-                  'AI Assistant': 'CityAssistant',
-                  'Smart Hub': 'CityIntelligence',
-                  Dashboard: 'Dashboard',
-                  Places: 'Places',
-                  SOS: 'SOS',
-                };
-                const target = routeMap[action.title];
-                if (target) {
-                  navigation.navigate(target as any);
-                }
-              }}
-              style={({ pressed }) => [
-                styles.actionCard,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={styles.actionIcon}>
-                <Text style={styles.actionIconText}>{action.icon}</Text>
-              </View>
-
-              <Text style={styles.actionTitle}>{action.title}</Text>
-              <Text style={styles.actionSubtitle}>
-                {action.subtitle}
-              </Text>
-            </Pressable>
-          ))}
+          {QUICK_ACTIONS.map((action) => {
+            const toneColors = getActionToneColors(action.tone);
+            return (
+              <AppCard
+                key={action.title}
+                onPress={() => navigation.navigate(action.route as never)}
+                elevation="sm"
+                style={styles.actionCard}
+              >
+                <View style={[styles.actionIcon, { backgroundColor: toneColors.bg }]}>
+                  <AppIcon name={action.icon} size="md" color={toneColors.fg} />
+                </View>
+                <Text style={styles.actionTitle} numberOfLines={1}>
+                  {action.title}
+                </Text>
+                <Text style={styles.actionSubtitle} numberOfLines={2}>
+                  {action.subtitle}
+                </Text>
+              </AppCard>
+            );
+          })}
         </View>
 
         {/* Recent Reports */}
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>Recent Reports</Text>
-            <Text style={styles.sectionSubtitle}>
-              Latest reports from the community
-            </Text>
-          </View>
+        <SectionHeader
+          title="Recent Reports"
+          subtitle="Latest reports from citizens"
+          actionLabel="View Stats"
+          onActionPress={() => navigation.navigate('Dashboard')}
+          style={styles.sectionSpacing}
+        />
 
-          <Pressable onPress={() => navigation.navigate('Dashboard')}>
-            <Text style={styles.viewAll}>View all</Text>
-          </Pressable>
-        </View>
-
-        {recentStatus === 'loading' ? (
-          <View style={styles.trendingLoadingRow}>
-            <ActivityIndicator color={theme.colors.primary} />
-          </View>
-        ) : null}
+        {recentStatus === 'loading' ? <SkeletonCard /> : null}
 
         {recentStatus === 'empty' ? (
-          <Text style={styles.sectionSubtitle}>No recent reports yet.</Text>
+          <EmptyState
+            icon="file-text"
+            title="No recent reports"
+            description="When citizens submit local issues, they will appear here."
+          />
         ) : null}
 
         {recentStatus === 'success'
           ? recentReports.map((report) => (
-              <Pressable
+              <AppCard
                 key={report._id}
-                style={styles.issueCard}
                 onPress={() =>
                   navigation.navigate('ReportDetails', { reportId: report._id })
                 }
+                elevation="sm"
+                style={styles.issueCard}
               >
-                <View style={styles.issueIcon}>
-                  <Text style={styles.issueIconText}>!</Text>
+                <View style={styles.issueRow}>
+                  <View style={styles.issueIcon}>
+                    <AppIcon name="alert-circle" size="md" color={theme.colors.primary} />
+                  </View>
+                  <View style={styles.issueContent}>
+                    <Text style={styles.issueTitle} numberOfLines={1}>
+                      {report.title}
+                    </Text>
+                    <Text style={styles.issueLocation}>
+                      {formatRelativeTime(report.createdAt)}
+                    </Text>
+                  </View>
+                  <StatusBadge
+                    label={REPORT_STATUS_LABELS[report.status]}
+                    tone={REPORT_STATUS_TONE[report.status]}
+                  />
                 </View>
-
-                <View style={styles.issueContent}>
-                  <Text style={styles.issueTitle}>{report.title}</Text>
-                  <Text style={styles.issueLocation}>
-                    {formatRelativeTime(report.createdAt)}
-                  </Text>
-                </View>
-
-                <View style={styles.statusBadge}>
-                  <Text style={styles.statusText}>
-                    {REPORT_STATUS_LABELS[report.status]}
-                  </Text>
-                </View>
-              </Pressable>
+              </AppCard>
             ))
           : null}
 
-        {/* Trending */}
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>Trending Issues</Text>
-            <Text style={styles.sectionSubtitle}>
-              What your community is talking about
-            </Text>
-          </View>
-        </View>
+        {/* Trending Issues */}
+        <SectionHeader
+          title="Trending Issues"
+          subtitle="Most supported community priorities"
+          style={styles.sectionSpacing}
+        />
 
-        {trendingStatus === 'loading' ? (
-          <View style={styles.trendingLoadingRow}>
-            <ActivityIndicator color={theme.colors.primary} />
-          </View>
-        ) : null}
+        {trendingStatus === 'loading' ? <SkeletonCard /> : null}
 
         {trendingStatus === 'empty' ? (
-          <Text style={styles.sectionSubtitle}>No trending reports yet.</Text>
+          <EmptyState
+            icon="trending-up"
+            title="No trending issues"
+            description="Support reports in your neighborhood to elevate urgent fixes."
+          />
         ) : null}
 
         {trendingStatus === 'success'
@@ -409,580 +427,453 @@ export default function HomeScreen({
                 user && report.upvotes.includes(user.id),
               );
               return (
-                <Pressable
+                <AppCard
                   key={report._id}
-                  style={styles.trendingCard}
                   onPress={() =>
                     navigation.navigate('ReportDetails', {
                       reportId: report._id,
                     })
                   }
+                  elevation="sm"
+                  style={styles.trendingCard}
                 >
-                  <View style={styles.trendingNumber}>
-                    <Text style={styles.trendingNumberText}>
-                      {index + 1}
-                    </Text>
-                  </View>
-
-                  <View style={styles.trendingContent}>
-                    <Text style={styles.trendingTitle}>
-                      {report.title}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    style={styles.upvoteButton}
-                    disabled={!user}
-                    onPress={async (e) => {
-                      e.stopPropagation(); // Prevent navigating to report details
-                      if (!user) {
-                        return;
-                      }
-                      await toggleUpvote(report, user.id);
-                    }}
-                  >
-                    <Text
+                  <View style={styles.trendingRow}>
+                    <View style={styles.trendingNumber}>
+                      <Text style={styles.trendingNumberText}>
+                        {index + 1}
+                      </Text>
+                    </View>
+                    <View style={styles.trendingContent}>
+                      <Text style={styles.trendingTitle} numberOfLines={2}>
+                        {report.title}
+                      </Text>
+                      <Text style={styles.trendingMeta}>
+                        {report.category.replace('-', ' ')}
+                      </Text>
+                    </View>
+                    <Pressable
                       style={[
-                        styles.trendingReports,
-                        hasUpvoted && styles.trendingReportsActive,
+                        styles.upvoteButton,
+                        hasUpvoted && styles.upvoteButtonActive,
                       ]}
+                      disabled={!user}
+                      onPress={async (e) => {
+                        e.stopPropagation();
+                        if (!user) {
+                          return;
+                        }
+                        await toggleUpvote(report, user.id);
+                      }}
                     >
-                      {hasUpvoted ? '▲' : '△'} {report.upvotes.length}
-                    </Text>
-                  </Pressable>
-                </Pressable>
+                      <AppIcon
+                        name="arrow-up"
+                        size="xs"
+                        color={hasUpvoted ? theme.colors.primary : theme.colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.trendingReports,
+                          hasUpvoted && styles.trendingReportsActive,
+                        ]}
+                      >
+                        {report.upvotes.length}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </AppCard>
               );
             })
           : null}
 
-        {/* Heritage */}
-        <View style={styles.heritageCard}>
-          <View style={styles.heritageBadge}>
-            <Text style={styles.heritageBadgeText}>HERITAGE</Text>
+        {/* Heritage Discovery */}
+        <AppCard
+          variant="tinted"
+          onPress={() => navigation.navigate('Heritage')}
+          style={styles.heritageCard}
+        >
+          <View style={styles.heritageTop}>
+            <View style={styles.heritageIconWrap}>
+              <AppIcon name="landmark" size="md" color={theme.colors.primary} />
+            </View>
+            <StatusBadge label="HERITAGE" tone="primary" />
           </View>
-
           <Text style={styles.heritageTitle}>
-            Discover Your City's Heritage
+            Discover Your City&apos;s Heritage
           </Text>
-
           <Text style={styles.heritageDescription}>
-            Explore historical places, stories and cultural landmarks
-            around you.
+            Explore historical landmarks, local stories, and cultural sites curated by your community.
           </Text>
-
-          <Pressable
-            onPress={() => navigation.navigate('Heritage')}
-            style={({ pressed }) => [
-              styles.heritageButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.heritageButtonText}>
-              Explore Heritage
-            </Text>
-            <Text style={styles.heritageArrow}>→</Text>
-          </Pressable>
-        </View>
+          <View style={styles.heritageButton}>
+            <Text style={styles.heritageButtonText}>Explore Heritage</Text>
+            <AppIcon name="arrow-right" size="sm" color={theme.colors.primary} />
+          </View>
+        </AppCard>
 
         <Text style={styles.footerText}>
-          SERPENTIS • Building better communities together
+          SERPENTIS • Smart City & Climate Intelligence
         </Text>
       </ScrollView>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.lg,
-    paddingBottom: theme.spacing.xxxl,
-  },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.xl,
-  },
-
-  brandLockup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.xs,
-  },
-  headerLogo: {
-    width: 16,
-    height: 16,
-    marginRight: 6,
-    tintColor: theme.colors.text,
-  },
-  eyebrow: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    letterSpacing: 2,
-    color: theme.colors.primary,
-    marginBottom: theme.spacing.xs,
-  },
-
-  greeting: {
-    fontSize: theme.typography.h2,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-  },
-
-  subtitle: {
-    marginTop: theme.spacing.xs,
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.sm,
-  },
-
-  notificationButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    position: 'relative',
-  },
-
-  notificationIcon: {
-    fontSize: theme.typography.fontSizes.md,
-  },
-
-  notificationBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 3,
-    backgroundColor: theme.colors.danger,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  notificationBadgeText: {
-    fontSize: 10,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.white,
-  },
-
-  profileButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-
-  profileInitial: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-  },
-
-  pressed: {
-    opacity: 0.7,
-  },
-
-  trustCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.xl,
-    marginBottom: theme.spacing.xxl,
-  },
-
-  trustTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
-  cardEyebrow: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    letterSpacing: 1.5,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xs,
-  },
-
-  trustTitle: {
-    fontSize: theme.typography.h3,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-  },
-
-  scoreCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 4,
-    borderColor: theme.colors.primary,
-  },
-
-  scoreValue: {
-    fontSize: theme.typography.h2,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-  },
-
-  scoreLabel: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    marginTop: -4,
-  },
-
-  progressTrack: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: theme.colors.border,
-    overflow: 'hidden',
-    marginTop: theme.spacing.lg,
-  },
-
-  progressFill: {
-    height: '100%',
-    backgroundColor: theme.colors.primary,
-    borderRadius: 4,
-  },
-
-  trustDescription: {
-    marginTop: theme.spacing.md,
-    fontSize: theme.typography.fontSizes.sm,
-    lineHeight: 20,
-    color: theme.colors.textSecondary,
-  },
-  leaderboardLink: {
-    marginTop: 12,
-  },
-  leaderboardLinkText: {
-    color: theme.colors.primary,
-    fontWeight: 'bold',
-  },
-
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.md,
-    marginTop: theme.spacing.lg,
-  },
-
-  sectionTitle: {
-    fontSize: theme.typography.h3,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-  },
-
-  sectionSubtitle: {
-    marginTop: 3,
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-  },
-
-  viewAll: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.medium,
-    color: theme.colors.textSecondary,
-  },
-
-  actionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-
-  actionCard: {
-    width: '48%',
-    minHeight: 145,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-
-  actionIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: theme.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.primaryMuted,
-    marginBottom: theme.spacing.md,
-  },
-
-  actionIconText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-  },
-
-  actionTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-  },
-
-  actionSubtitle: {
-    marginTop: theme.spacing.xs,
-    fontSize: theme.typography.fontSizes.xs,
-    lineHeight: 17,
-    color: theme.colors.textSecondary,
-  },
-
-  issueCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-
-  issueIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.error + "20",
-    marginRight: theme.spacing.md,
-  },
-
-  issueIconText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-  },
-
-  issueContent: {
-    flex: 1,
-  },
-
-  issueTitle: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-  },
-
-  issueLocation: {
-    marginTop: 3,
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-  },
-
-  statusBadge: {
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
-    borderRadius: theme.radius.round,
-    backgroundColor: theme.colors.primaryMuted,
-  },
-
-  statusText: {
-    fontSize: 10,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.primary,
-  },
-
-  trendingLoadingRow: {
-    alignItems: 'center',
-    paddingVertical: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-  },
-
-  trendingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-
-  trendingNumber: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.primaryMuted,
-    marginRight: theme.spacing.md,
-  },
-
-  trendingNumberText: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-  },
-
-  trendingContent: {
-    flex: 1,
-  },
-
-  trendingTitle: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-  },
-
-  trendingReports: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.textSecondary,
-  },
-
-  trendingReportsActive: {
-    color: theme.colors.primary,
-  },
-  upvoteButton: {
-    padding: theme.spacing.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  heritageCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.xl,
-    marginTop: theme.spacing.xl,
-    marginBottom: theme.spacing.lg,
-  },
-  heritageBadge: {
-    backgroundColor: theme.colors.primaryMuted,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
-    borderRadius: theme.radius.sm,
-    alignSelf: 'flex-start',
-    marginBottom: theme.spacing.md,
-  },
-  heritageBadgeText: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-    letterSpacing: 1,
-  },
-  heritageTitle: {
-    fontSize: theme.typography.h3,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  heritageDescription: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.lg,
-    lineHeight: 20,
-  },
-  heritageButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  heritageButtonText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-    marginRight: theme.spacing.xs,
-  },
-  heritageArrow: {
-    fontSize: theme.typography.fontSizes.md,
-    color: theme.colors.primary,
-  },
-  footerText: {
-    textAlign: 'center',
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    marginTop: theme.spacing.xl,
-    marginBottom: theme.spacing.md,
-  },
-  climateCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-  },
-  climateTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-  },
-  citySelectorChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: theme.radius.round,
-    backgroundColor: theme.colors.background,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  citySelectorText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-  },
-  alertChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: theme.radius.round,
-    backgroundColor: theme.colors.primarySoft,
-  },
-  alertChipText: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-  },
-  climateStatsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  climateStatBox: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-    borderRadius: theme.radius.lg,
-    padding: theme.spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    alignItems: 'center',
-  },
-  climateStatLabel: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    color: theme.colors.textTertiary,
-  },
-  climateStatValue: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: theme.colors.text,
-    marginVertical: 2,
-  },
-  climateStatSub: {
-    fontSize: 10,
-    color: theme.colors.textSecondary,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      paddingHorizontal: theme.spacing.md,
+      paddingTop: theme.spacing.md,
+      paddingBottom: theme.spacing.xxl,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: theme.spacing.lg,
+    },
+    headerLeft: {
+      flex: 1,
+      paddingRight: theme.spacing.md,
+    },
+    brandLockup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 4,
+    },
+    headerLogo: {
+      width: 16,
+      height: 16,
+      tintColor: theme.colors.primary,
+    },
+    eyebrow: {
+      fontSize: 11,
+      fontWeight: theme.typography.fontWeights.bold,
+      letterSpacing: 1.8,
+      color: theme.colors.primary,
+    },
+    greeting: {
+      fontSize: theme.typography.h2,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      letterSpacing: -0.3,
+    },
+    subtitle: {
+      marginTop: 2,
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    pressed: {
+      opacity: 0.75,
+    },
+    climateCard: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    climateTopRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: theme.spacing.md,
+      gap: theme.spacing.sm,
+    },
+    citySelectorChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: theme.radius.round,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      flexShrink: 1,
+    },
+    citySelectorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      flexShrink: 1,
+    },
+    climateStatsRow: {
+      flexDirection: 'row',
+      gap: theme.spacing.sm,
+    },
+    climateStatBox: {
+      flex: 1,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderRadius: theme.radius.md,
+      padding: theme.spacing.sm,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+    },
+    climateStatIconRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginBottom: 4,
+    },
+    climateStatLabel: {
+      fontSize: 10,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.textTertiary,
+      letterSpacing: 0.4,
+    },
+    climateStatValue: {
+      fontSize: 20,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    climateStatSub: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    trustCard: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    trustTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: theme.spacing.md,
+    },
+    trustTitleGroup: {
+      flex: 1,
+      gap: 6,
+    },
+    trustTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    scoreBadge: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      backgroundColor: theme.colors.primarySoft,
+      borderWidth: 1,
+      borderColor: theme.colors.primary + '40',
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: theme.radius.lg,
+    },
+    scoreValue: {
+      fontSize: 22,
+      fontWeight: theme.typography.fontWeights.heavy,
+      color: theme.colors.primary,
+    },
+    scoreLabel: {
+      fontSize: 12,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+      marginLeft: 2,
+    },
+    progressTrack: {
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.colors.surfaceMuted,
+      overflow: 'hidden',
+      marginTop: theme.spacing.md,
+    },
+    progressFill: {
+      height: '100%',
+      backgroundColor: theme.colors.primary,
+      borderRadius: 4,
+    },
+    trustFooterRow: {
+      marginTop: theme.spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: theme.spacing.md,
+    },
+    trustDescription: {
+      flex: 1,
+      fontSize: theme.typography.fontSizes.xs,
+      lineHeight: 18,
+      color: theme.colors.textSecondary,
+    },
+    leaderboardLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingVertical: 4,
+    },
+    leaderboardLinkText: {
+      color: theme.colors.primary,
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+    },
+    sectionSpacing: {
+      marginTop: theme.spacing.lg,
+    },
+    actionsGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+    },
+    actionCard: {
+      width: '48.5%',
+      padding: theme.spacing.md,
+      marginBottom: theme.spacing.sm,
+    },
+    actionIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: theme.spacing.sm,
+    },
+    actionTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    actionSubtitle: {
+      marginTop: 2,
+      fontSize: theme.typography.fontSizes.xs,
+      lineHeight: 16,
+      color: theme.colors.textSecondary,
+    },
+    issueCard: {
+      marginBottom: theme.spacing.sm,
+      padding: theme.spacing.md,
+    },
+    issueRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+    },
+    issueIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.colors.primarySoft,
+    },
+    issueContent: {
+      flex: 1,
+    },
+    issueTitle: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    issueLocation: {
+      marginTop: 2,
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    trendingCard: {
+      marginBottom: theme.spacing.sm,
+      padding: theme.spacing.md,
+    },
+    trendingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+    },
+    trendingNumber: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.colors.primarySoft,
+    },
+    trendingNumberText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+    },
+    trendingContent: {
+      flex: 1,
+    },
+    trendingTitle: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    trendingMeta: {
+      fontSize: 11,
+      color: theme.colors.textTertiary,
+      textTransform: 'capitalize',
+      marginTop: 2,
+    },
+    upvoteButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: theme.radius.round,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+    },
+    upvoteButtonActive: {
+      backgroundColor: theme.colors.primarySoft,
+      borderColor: theme.colors.primary + '55',
+    },
+    trendingReports: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+    },
+    trendingReportsActive: {
+      color: theme.colors.primary,
+    },
+    heritageCard: {
+      marginTop: theme.spacing.lg,
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.lg,
+    },
+    heritageTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: theme.spacing.md,
+    },
+    heritageIconWrap: {
+      width: 40,
+      height: 40,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heritageTitle: {
+      fontSize: theme.typography.h3,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: theme.spacing.xs,
+    },
+    heritageDescription: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+      marginBottom: theme.spacing.md,
+      lineHeight: 20,
+    },
+    heritageButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    heritageButtonText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+    },
+    footerText: {
+      textAlign: 'center',
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textTertiary,
+      marginTop: theme.spacing.md,
+    },
+  });

@@ -1,14 +1,17 @@
-import React from 'react';
-import { View, Text, StyleSheet, SafeAreaView } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AppButton from '../Button/AppButton';
+import AppIcon, { type AppIconName } from '../Icon/AppIcon';
 import { useTheme } from '../../context/ThemeContext';
+import type { ThemeTokens } from '../../theme/themes';
 
 export interface ResultViewProps {
   status: 'success' | 'failure' | 'loading';
   title: string;
   description: string;
   referenceId?: string;
-  icon?: string;
+  icon?: AppIconName;
   primaryAction?: {
     label: string;
     onPress: () => void;
@@ -29,128 +32,134 @@ export default function ResultView({
   secondaryAction,
 }: ResultViewProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
-  const defaultIcon = status === 'success' ? '✓' : status === 'failure' ? '!' : '...';
-  const displayIcon = icon || defaultIcon;
+  const resolvedIcon: AppIconName =
+    icon ??
+    (status === 'success'
+      ? 'check-circle'
+      : status === 'failure'
+        ? 'alert-circle'
+        : 'clock');
+
+  const accentColor =
+    status === 'failure'
+      ? theme.colors.error
+      : status === 'loading'
+        ? theme.colors.info
+        : theme.colors.success;
+
+  const accentBg =
+    status === 'failure'
+      ? theme.colors.errorSoft
+      : status === 'loading'
+        ? theme.colors.infoSoft
+        : theme.colors.successSoft;
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
-        <View style={styles.iconContainer}>
-          <Text style={[styles.iconText, status === 'failure' && styles.iconFailure]}>
-            {displayIcon}
-          </Text>
+        <View
+          style={[
+            styles.iconRing,
+            { backgroundColor: accentBg, borderColor: accentColor + '50' },
+          ]}
+        >
+          <AppIcon name={resolvedIcon} size="hero" color={accentColor} />
         </View>
 
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.description}>{description}</Text>
 
-        {referenceId && (
+        {referenceId ? (
           <View style={styles.referenceContainer}>
-            <Text style={styles.referenceLabel}>ID: </Text>
+            <Text style={styles.referenceLabel}>Reference ID</Text>
             <Text style={styles.referenceValue}>{referenceId}</Text>
           </View>
-        )}
+        ) : null}
       </View>
 
       <View style={styles.actions}>
-        {primaryAction && (
+        {primaryAction ? (
           <AppButton
             label={primaryAction.label}
             onPress={primaryAction.onPress}
             variant="primary"
-            style={styles.button}
           />
-        )}
-        {secondaryAction && (
+        ) : null}
+        {secondaryAction ? (
           <AppButton
             label={secondaryAction.label}
             onPress={secondaryAction.onPress}
             variant="outline"
-            style={styles.button}
           />
-        )}
+        ) : null}
       </View>
     </SafeAreaView>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-    justifyContent: 'space-between',
-    padding: theme.spacing.xl,
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: theme.spacing.md,
-  },
-  iconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 2,
-    borderColor: theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.xl,
-    shadowColor: theme.colors.primary,
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 8,
-  },
-  iconText: {
-    fontSize: 40,
-    color: theme.colors.primary,
-    fontWeight: '300',
-  },
-  iconFailure: {
-    color: theme.colors.error,
-  },
-  title: {
-    fontSize: theme.typography.h1,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    textAlign: 'center',
-    marginBottom: theme.spacing.md,
-    letterSpacing: 1,
-  },
-  description: {
-    fontSize: theme.typography.fontSizes.md,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 24,
-    marginBottom: theme.spacing.xl,
-  },
-  referenceContainer: {
-    flexDirection: 'row',
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.radius.round,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  referenceLabel: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.typography.fontSizes.sm,
-  },
-  referenceValue: {
-    color: theme.colors.text,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-  },
-  actions: {
-    width: '100%',
-    gap: theme.spacing.md,
-    paddingBottom: theme.spacing.lg,
-  },
-  button: {
-    width: '100%',
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+      justifyContent: 'space-between',
+      padding: theme.spacing.xl,
+    },
+    content: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.md,
+    },
+    iconRing: {
+      width: 92,
+      height: 92,
+      borderRadius: 46,
+      borderWidth: 1.5,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: theme.spacing.xl,
+    },
+    title: {
+      fontSize: theme.typography.h2,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      textAlign: 'center',
+      marginBottom: theme.spacing.sm,
+      letterSpacing: 0.2,
+    },
+    description: {
+      fontSize: theme.typography.fontSizes.md,
+      color: theme.colors.textSecondary,
+      textAlign: 'center',
+      lineHeight: 23,
+      marginBottom: theme.spacing.xl,
+    },
+    referenceContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      backgroundColor: theme.colors.surface,
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.sm,
+      borderRadius: theme.radius.round,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+    },
+    referenceLabel: {
+      color: theme.colors.textSecondary,
+      fontSize: theme.typography.fontSizes.xs,
+    },
+    referenceValue: {
+      color: theme.colors.text,
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+    },
+    actions: {
+      width: '100%',
+      gap: theme.spacing.sm,
+      paddingBottom: theme.spacing.md,
+    },
+  });

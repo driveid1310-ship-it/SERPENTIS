@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
   PermissionsAndroid,
@@ -22,7 +22,10 @@ import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
 import AppInput from '../components/Input/AppInput';
+import AppIcon from '../components/Icon/AppIcon';
+import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { useReports } from '../hooks/useReports';
 import { useLocation } from '../hooks/useLocation';
@@ -92,10 +95,6 @@ const SEVERITY_OPTIONS: { key: ReportSeverity; label: string }[] = [
   { key: 'high', label: 'High' },
 ];
 
-// Deterministic title for a report, derived from its category. The backend
-// requires a title (min 3 characters) but this screen has no title input,
-// so every generated value below is a fixed, human-readable string well
-// over that minimum.
 const REPORT_TITLE_BY_CATEGORY: Record<ReportCategory, string> = {
   pothole: 'Pothole Report',
   garbage: 'Garbage Report',
@@ -135,7 +134,7 @@ export default function ReportIssueScreen({
 }: ReportIssueScreenProps) {
   const { theme } = useTheme();
   const { selectedCity } = useCity();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [selectedCategory, setSelectedCategory] =
     useState<ReportCategory | null>(null);
   const [categoryGroup, setCategoryGroup] = useState<'civic' | 'environmental'>('civic');
@@ -164,8 +163,7 @@ export default function ReportIssueScreen({
     requestLocation,
   } = useLocation();
 
-  const { status, submittedReport, submit, reset } =
-    useReports();
+  const { status, submittedReport, submit, reset } = useReports();
   const isSubmitting = status === 'submitting';
 
   const handleBackPress = useCallback(() => {
@@ -309,7 +307,7 @@ export default function ReportIssueScreen({
 
     if (!location) {
       nextErrors.location =
-        'A location is required to submit a report, and GPS isn\u2019t connected yet in this build.';
+        'Location is required to submit a report. Tap "Use Current Location" above.';
     }
 
     setErrors(nextErrors);
@@ -421,24 +419,22 @@ export default function ReportIssueScreen({
     reset();
   }, [reset]);
 
-  
-
   const isBusy = isSubmitting || isPickingPhoto || isUploadingPhoto;
 
-  
   if (status === 'success' && submittedReport) {
     return (
       <ResultView
         status="success"
-        title="REPORT SUBMITTED"
-        description="Your report has been successfully submitted to SERPENTIS."
+        title="Report Submitted"
+        description="Your civic report has been logged with SERPENTIS and routed to your neighborhood feed."
         referenceId={submittedReport._id}
         primaryAction={{
-          label: 'VIEW REPORT',
-          onPress: () => navigation.replace('ReportDetails', { reportId: submittedReport._id }),
+          label: 'View Report',
+          onPress: () =>
+            navigation.replace('ReportDetails', { reportId: submittedReport._id }),
         }}
         secondaryAction={{
-          label: 'DONE',
+          label: 'Done',
           onPress: () => navigation.goBack(),
         }}
       />
@@ -449,14 +445,14 @@ export default function ReportIssueScreen({
     return (
       <ResultView
         status="failure"
-        title="SUBMISSION FAILED"
+        title="Submission Failed"
         description="We couldn't submit your report. Please check your connection and try again."
         primaryAction={{
-          label: 'TRY AGAIN',
+          label: 'Try Again',
           onPress: handleResetPress,
         }}
         secondaryAction={{
-          label: 'CANCEL',
+          label: 'Cancel',
           onPress: () => navigation.goBack(),
         }}
       />
@@ -464,15 +460,16 @@ export default function ReportIssueScreen({
   }
 
   return (
-    <Screen scrollable keyboardAvoiding>
+    <Screen scrollable keyboardAvoiding padded>
       <Header
         title="Report an Issue"
-        subtitle="Help improve your community — report a civic problem."
+        subtitle={`${selectedCity.name} • Help keep your city safe & clean`}
         onBackPress={handleBackPress}
       />
 
+      {/* Evidence / Photo */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Evidence / Photo</Text>
+        <Text style={styles.sectionTitle}>Evidence Photo (Optional)</Text>
         <AppCard elevation="sm">
           {selectedPhoto?.uri ? (
             <View style={styles.selectedPhotoContainer}>
@@ -489,17 +486,20 @@ export default function ReportIssueScreen({
                 accessibilityLabel="Remove selected photo"
                 style={styles.removePhotoButton}
               >
+                <AppIcon name="trash-2" size="xs" color={theme.colors.error} />
                 <Text style={styles.removePhotoText}>Remove photo</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.photoPlaceholder}>
-              <Text style={styles.photoPlaceholderIcon}>{'\uD83D\uDCF7'}</Text>
+              <View style={styles.photoIconCircle}>
+                <AppIcon name="camera" size="lg" color={theme.colors.primary} />
+              </View>
               <Text style={styles.photoPlaceholderText}>
-                Add a photo of the issue
+                Add visual evidence
               </Text>
               <Text style={styles.photoPlaceholderSubtext}>
-                Clear photos help your report get resolved faster
+                Clear photos help authorities verify and resolve issues faster
               </Text>
             </View>
           )}
@@ -508,46 +508,62 @@ export default function ReportIssueScreen({
               label="Camera"
               onPress={handleCameraPress}
               variant="outline"
+              size="sm"
               style={styles.rowButton}
               loading={isPickingPhoto}
               disabled={isBusy}
+              leftIcon={<AppIcon name="camera" size="xs" color={theme.colors.primary} />}
             />
             <AppButton
               label="Gallery"
               onPress={handleGalleryPress}
               variant="secondary"
+              size="sm"
               style={styles.rowButton}
               disabled={isBusy}
+              leftIcon={<AppIcon name="image" size="xs" color={theme.colors.text} />}
             />
           </View>
           {isUploadingPhoto ? (
             <Text style={styles.noticeText}>Uploading photo...</Text>
           ) : null}
           {uploadedPhotoUrl ? (
-            <Text style={styles.noticeText}>Photo uploaded and ready to submit.</Text>
+            <View style={styles.inlineFeedback}>
+              <AppIcon name="check-circle" size="xs" color={theme.colors.success} />
+              <Text style={styles.successText}>Photo uploaded and ready to submit.</Text>
+            </View>
           ) : null}
           {photoError ? (
-            <Text style={styles.photoErrorText}>{photoError}</Text>
+            <Text style={styles.fieldErrorText}>{photoError}</Text>
           ) : null}
         </AppCard>
       </View>
 
+      {/* Location */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Location</Text>
         <AppCard elevation="sm">
           <View style={styles.locationRow}>
-            <Text style={styles.locationIcon}>{'\uD83D\uDCCD'}</Text>
-            <Text style={styles.locationPlaceholder}>
-              {location
-                ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
-                : 'No location attached'}
-            </Text>
+            <View style={styles.locationIconBadge}>
+              <AppIcon name="map-pin" size="sm" color={theme.colors.primary} />
+            </View>
+            <View style={styles.locationTextWrap}>
+              <Text style={styles.locationValue}>
+                {location
+                  ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
+                  : 'No coordinates attached'}
+              </Text>
+              <Text style={styles.locationSub}>
+                {locationStatus === 'checking'
+                  ? 'Acquiring GPS position...'
+                  : location
+                    ? `${selectedCity.name}, ${selectedCity.state}`
+                    : 'Tap below to attach current GPS location'}
+              </Text>
+            </View>
+            {location ? <StatusBadge label="Attached" tone="success" /> : null}
           </View>
-          <Text style={styles.noticeText}>
-            {locationStatus === 'checking'
-              ? 'Getting your current location\u2026'
-              : 'Tap below to attach your current location.'}
-          </Text>
+
           {locationMessage ? (
             <Text style={styles.noticeTextConfirm}>{locationMessage}</Text>
           ) : null}
@@ -558,26 +574,28 @@ export default function ReportIssueScreen({
             label="Use Current Location"
             onPress={handleUseCurrentLocationPress}
             variant="outline"
+            size="sm"
             loading={locationStatus === 'checking'}
+            leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
           />
         </AppCard>
       </View>
 
+      {/* Issue Category */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Issue Category</Text>
-        <View style={styles.rowButtons}>
+        <View style={styles.segmentedRow}>
           <Pressable
             onPress={() => setCategoryGroup('civic')}
             style={[
-              styles.categoryChip,
-              styles.rowButton,
-              categoryGroup === 'civic' && styles.categoryChipSelected,
+              styles.segmentedBtn,
+              categoryGroup === 'civic' && styles.segmentedBtnActive,
             ]}
           >
             <Text
               style={[
-                styles.categoryChipText,
-                categoryGroup === 'civic' && styles.categoryChipTextSelected,
+                styles.segmentedText,
+                categoryGroup === 'civic' && styles.segmentedTextActive,
               ]}
             >
               Civic Issues
@@ -586,24 +604,25 @@ export default function ReportIssueScreen({
           <Pressable
             onPress={() => setCategoryGroup('environmental')}
             style={[
-              styles.categoryChip,
-              styles.rowButton,
-              categoryGroup === 'environmental' && styles.categoryChipSelected,
+              styles.segmentedBtn,
+              categoryGroup === 'environmental' && styles.segmentedBtnActive,
             ]}
           >
             <Text
               style={[
-                styles.categoryChipText,
-                categoryGroup === 'environmental' && styles.categoryChipTextSelected,
+                styles.segmentedText,
+                categoryGroup === 'environmental' && styles.segmentedTextActive,
               ]}
             >
               Environmental
             </Text>
           </Pressable>
         </View>
+
         {errors.category ? (
           <Text style={styles.fieldErrorText}>{errors.category}</Text>
         ) : null}
+
         <View style={styles.categoryGrid}>
           {CATEGORY_OPTIONS.filter((c) => c.group === categoryGroup).map((category) => {
             const isSelected = selectedCategory === category.key;
@@ -639,34 +658,28 @@ export default function ReportIssueScreen({
             <Text style={styles.noticeText}>
               Citizen observations are recorded separately from official CPCB/IMD monitoring station measurements.
             </Text>
-            <View style={styles.fieldSpacing}>
-              <Text style={styles.inputSubLabel}>Suspected Source (Optional)</Text>
-              <AppInput
-                placeholder="e.g. Open waste burning, industrial discharge, blocked culvert"
-                value={suspectedSource}
-                onChangeText={setSuspectedSource}
-              />
-            </View>
+            <AppInput
+              label="Suspected Source (Optional)"
+              placeholder="e.g. Open waste burning, industrial discharge"
+              value={suspectedSource}
+              onChangeText={setSuspectedSource}
+            />
             {selectedCategory === 'noise-pollution' ? (
-              <View style={styles.fieldSpacing}>
-                <Text style={styles.inputSubLabel}>Estimated Noise Level dBA (Optional)</Text>
-                <AppInput
-                  placeholder="e.g. 85 (citizen estimate)"
-                  value={noiseEstimateInput}
-                  onChangeText={setNoiseEstimateInput}
-                  keyboardType="numeric"
-                />
-              </View>
+              <AppInput
+                label="Estimated Noise Level dBA (Optional)"
+                placeholder="e.g. 85 (citizen estimate)"
+                value={noiseEstimateInput}
+                onChangeText={setNoiseEstimateInput}
+                keyboardType="numeric"
+              />
             ) : null}
             {selectedCategory === 'water-contamination' ? (
-              <View style={styles.fieldSpacing}>
-                <Text style={styles.inputSubLabel}>Water Appearance / Odor Note (Optional)</Text>
-                <AppInput
-                  placeholder="e.g. Turbid brown water with chemical smell (not lab-tested)"
-                  value={waterNoteInput}
-                  onChangeText={setWaterNoteInput}
-                />
-              </View>
+              <AppInput
+                label="Water Appearance / Odor Note (Optional)"
+                placeholder="e.g. Turbid brown water with chemical odor"
+                value={waterNoteInput}
+                onChangeText={setWaterNoteInput}
+              />
             ) : null}
           </AppCard>
         </View>
@@ -677,34 +690,36 @@ export default function ReportIssueScreen({
           <Text style={styles.sectionTitle}>Food Incident Details</Text>
           <AppCard elevation="sm">
             <View style={styles.foodAdvisoryBanner}>
-              <Text style={styles.foodAdvisoryTitle}>⚠️ Food Safety & Evidence Advisory</Text>
+              <View style={styles.advisoryTitleRow}>
+                <AppIcon name="alert-triangle" size="xs" color={theme.colors.warning} />
+                <Text style={styles.foodAdvisoryTitle}>Food Safety & Evidence Advisory</Text>
+              </View>
               <Text style={styles.foodAdvisoryText}>
                 SERPENTIS alerts local citizens. To request a formal inspection by statutory food authorities (e.g. FSSAI), use the official channels guide on the report details screen after submission.
               </Text>
-              <Text style={styles.foodAdvisoryPrivacyText}>
-                🔒 Privacy Tip: If uploading a receipt, ensure personal card and phone numbers are blurred or cropped.
-              </Text>
+              <View style={styles.privacyTipRow}>
+                <AppIcon name="lock" size="xs" color={theme.colors.warning} />
+                <Text style={styles.foodAdvisoryPrivacyText}>
+                  Blur or crop personal card and phone numbers before uploading receipts.
+                </Text>
+              </View>
             </View>
 
             <View style={styles.fieldSpacing}>
-              <Text style={styles.inputSubLabel}>Food Establishment / Vendor Name (Optional)</Text>
               <AppInput
+                label="Food Establishment / Vendor Name (Optional)"
                 placeholder="e.g. Cafe Spice / Green Grocery"
                 value={establishmentName}
                 onChangeText={setEstablishmentName}
               />
-            </View>
 
-            <View style={styles.fieldSpacing}>
-              <Text style={styles.inputSubLabel}>Affected Food Item / Dish (Optional)</Text>
               <AppInput
-                placeholder="e.g. Fresh Milk Carton / Chicken Roll"
+                label="Affected Food Item / Dish (Optional)"
+                placeholder="e.g. Fresh Milk Carton / Meal"
                 value={foodItem}
                 onChangeText={setFoodItem}
               />
-            </View>
 
-            <View style={styles.fieldSpacing}>
               <Text style={styles.inputSubLabel}>Concern Classification</Text>
               <View style={styles.categoryGrid}>
                 {FOOD_CONCERN_OPTIONS.map((concern) => {
@@ -737,6 +752,7 @@ export default function ReportIssueScreen({
         </View>
       ) : null}
 
+      {/* Severity */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Severity</Text>
         {errors.severity ? (
@@ -745,19 +761,28 @@ export default function ReportIssueScreen({
         <View style={styles.severityRow}>
           {SEVERITY_OPTIONS.map((option) => {
             const isSelected = selectedSeverity === option.key;
+            const activeColor =
+              option.key === 'high'
+                ? theme.colors.error
+                : option.key === 'medium'
+                  ? theme.colors.warning
+                  : theme.colors.primary;
             return (
               <Pressable
                 key={option.key}
                 onPress={() => handleSeverityPress(option.key)}
                 style={[
                   styles.severityChip,
-                  isSelected && styles.severityChipSelected,
+                  isSelected && {
+                    borderColor: activeColor,
+                    backgroundColor: activeColor + '1A',
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.severityChipText,
-                    isSelected && styles.severityChipTextSelected,
+                    isSelected && { color: activeColor },
                   ]}
                 >
                   {option.label}
@@ -768,25 +793,29 @@ export default function ReportIssueScreen({
         </View>
       </View>
 
+      {/* Description */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Description</Text>
         <AppInput
-          placeholder="Describe the issue..."
+          placeholder="Describe what happened, exact landmark, and any immediate hazards..."
           value={description}
           onChangeText={handleDescriptionChange}
           multiline
           numberOfLines={5}
-          textAlignVertical="top"
           errorMessage={errors.description}
         />
       </View>
 
+      {/* Anonymous Toggle */}
       <View style={styles.section}>
         <Pressable style={styles.anonymousRow} onPress={handleAnonymousToggle}>
+          <View style={styles.anonymousIcon}>
+            <AppIcon name="shield" size="md" color={theme.colors.primary} />
+          </View>
           <View style={styles.anonymousTextContainer}>
             <Text style={styles.anonymousLabel}>Submit anonymously</Text>
             <Text style={styles.anonymousDescription}>
-              Your name will not be shown alongside this report.
+              Your name will not be displayed alongside this public report.
             </Text>
           </View>
           <View
@@ -805,15 +834,12 @@ export default function ReportIssueScreen({
         </Pressable>
       </View>
 
-      
-
-      
-
       <View style={[styles.section, styles.lastSection]}>
         <AppButton
-          label="REPORT ISSUE"
+          label="Submit Report"
           onPress={handleSubmitPress}
           variant="primary"
+          size="lg"
           loading={isSubmitting || isUploadingPhoto}
           disabled={isBusy}
         />
@@ -822,256 +848,310 @@ export default function ReportIssueScreen({
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  section: {
-    marginTop: theme.spacing.xl,
-  },
-  lastSection: {
-    marginBottom: theme.spacing.xl,
-  },
-  sectionTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.md,
-  },
-  fieldErrorText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.error,
-    marginBottom: theme.spacing.sm,
-  },
-  noticeText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.md,
-    lineHeight: 16,
-  },
-  noticeTextConfirm: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.warning,
-    marginBottom: theme.spacing.md,
-    lineHeight: 16,
-  },
-  photoPlaceholder: {
-    minHeight: 140,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderStyle: 'dashed',
-    backgroundColor: theme.colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.md,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.lg,
-  },
-  selectedPhotoContainer: {
-    marginBottom: theme.spacing.md,
-  },
-  photoPreview: {
-    width: '100%',
-    height: 200,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.background,
-  },
-  removePhotoButton: {
-    alignSelf: 'flex-end',
-    paddingTop: theme.spacing.sm,
-  },
-  removePhotoText: {
-    color: theme.colors.error,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-  },
-  photoErrorText: {
-    color: theme.colors.error,
-    fontSize: theme.typography.fontSizes.xs,
-    marginTop: theme.spacing.xs,
-  },
-  photoPlaceholderIcon: {
-    fontSize: 30,
-    marginBottom: theme.spacing.sm,
-  },
-  photoPlaceholderText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  photoPlaceholderSubtext: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  rowButtons: {
-    flexDirection: 'row',
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.sm,
-  },
-  rowButton: {
-    flex: 1,
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-  },
-  locationIcon: {
-    fontSize: 20,
-    marginRight: theme.spacing.sm,
-  },
-  locationPlaceholder: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -theme.spacing.xs,
-  },
-  categoryItem: {
-    width: '50%',
-    paddingHorizontal: theme.spacing.xs,
-    marginBottom: theme.spacing.sm,
-  },
-  categoryChip: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryChipSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySoft,
-  },
-  categoryChipText: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.textSecondary,
-  },
-  categoryChipTextSelected: {
-    color: theme.colors.primary,
-  },
-  severityRow: {
-    flexDirection: 'row',
-    gap: theme.spacing.sm,
-  },
-  severityChip: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  severityChipSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySoft,
-  },
-  severityChipText: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.textSecondary,
-  },
-  severityChipTextSelected: {
-    color: theme.colors.primary,
-  },
-  anonymousRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.md,
-  },
-  anonymousTextContainer: {
-    flex: 1,
-    marginRight: theme.spacing.md,
-  },
-  anonymousLabel: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    marginBottom: 2,
-  },
-  anonymousDescription: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-  },
-  toggleTrack: {
-    width: 44,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: theme.colors.border,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  toggleTrackActive: {
-    backgroundColor: theme.colors.primary,
-  },
-  toggleThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    alignSelf: 'flex-start',
-  },
-  toggleThumbActive: {
-    alignSelf: 'flex-end',
-  },
-  notConnectedCard: {
-    borderColor: theme.colors.warning,
-  },
-  notConnectedTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  notConnectedMessage: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-  },
-  foodAdvisoryBanner: {
-    backgroundColor: 'rgba(245, 158, 11, 0.08)',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: theme.radius.sm,
-    padding: theme.spacing.sm,
-  },
-  foodAdvisoryTitle: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: '#D97706',
-    marginBottom: 4,
-  },
-  foodAdvisoryText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 16,
-  },
-  inputSubLabel: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    marginBottom: 4,
-  },
-  foodAdvisoryPrivacyText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: '#D97706',
-    lineHeight: 16,
-    marginTop: 6,
-  },
-  fieldSpacing: {
-    marginTop: 12,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    section: {
+      marginTop: theme.spacing.lg,
+    },
+    lastSection: {
+      marginBottom: theme.spacing.xl,
+    },
+    sectionTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: theme.spacing.sm,
+    },
+    fieldErrorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.error,
+      marginBottom: theme.spacing.sm,
+    },
+    noticeText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginBottom: theme.spacing.sm,
+      lineHeight: 18,
+    },
+    noticeTextConfirm: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.warning,
+      marginBottom: theme.spacing.sm,
+      lineHeight: 18,
+    },
+    inlineFeedback: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginTop: theme.spacing.xs,
+    },
+    successText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.success,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
+    photoPlaceholder: {
+      minHeight: 136,
+      borderRadius: theme.radius.md,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      borderStyle: 'dashed',
+      backgroundColor: theme.colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: theme.spacing.md,
+      paddingHorizontal: theme.spacing.lg,
+      paddingVertical: theme.spacing.md,
+    },
+    photoIconCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: theme.colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: theme.spacing.sm,
+    },
+    selectedPhotoContainer: {
+      marginBottom: theme.spacing.md,
+    },
+    photoPreview: {
+      width: '100%',
+      height: 200,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    removePhotoButton: {
+      alignSelf: 'flex-end',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingTop: theme.spacing.sm,
+    },
+    removePhotoText: {
+      color: theme.colors.error,
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+    },
+    photoPlaceholderText: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      marginBottom: 4,
+    },
+    photoPlaceholderSubtext: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      textAlign: 'center',
+    },
+    rowButtons: {
+      flexDirection: 'row',
+      gap: theme.spacing.sm,
+    },
+    rowButton: {
+      flex: 1,
+    },
+    locationRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      marginBottom: theme.spacing.md,
+    },
+    locationIconBadge: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: theme.colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    locationTextWrap: {
+      flex: 1,
+    },
+    locationValue: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    locationSub: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    segmentedRow: {
+      flexDirection: 'row',
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radius.md,
+      padding: 4,
+      gap: 4,
+      marginBottom: theme.spacing.md,
+    },
+    segmentedBtn: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: theme.radius.sm,
+      alignItems: 'center',
+    },
+    segmentedBtnActive: {
+      backgroundColor: theme.colors.primarySoft,
+    },
+    segmentedText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+    },
+    segmentedTextActive: {
+      color: theme.colors.primary,
+    },
+    categoryGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginHorizontal: -theme.spacing.xs,
+    },
+    categoryItem: {
+      width: '50%',
+      paddingHorizontal: theme.spacing.xs,
+      marginBottom: theme.spacing.sm,
+    },
+    categoryChip: {
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.colors.surface,
+      paddingVertical: 12,
+      paddingHorizontal: theme.spacing.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    categoryChipSelected: {
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.primarySoft,
+    },
+    categoryChipText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.medium,
+      color: theme.colors.textSecondary,
+    },
+    categoryChipTextSelected: {
+      color: theme.colors.primary,
+      fontWeight: theme.typography.fontWeights.semibold,
+    },
+    severityRow: {
+      flexDirection: 'row',
+      gap: theme.spacing.sm,
+    },
+    severityChip: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.colors.surface,
+      paddingVertical: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    severityChipText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+    },
+    anonymousRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+      borderRadius: theme.radius.lg,
+      backgroundColor: theme.colors.surface,
+      padding: theme.spacing.md,
+    },
+    anonymousIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: theme.colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    anonymousTextContainer: {
+      flex: 1,
+    },
+    anonymousLabel: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    anonymousDescription: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      lineHeight: 16,
+    },
+    toggleTrack: {
+      width: 46,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: theme.colors.borderStrong,
+      padding: 3,
+      justifyContent: 'center',
+    },
+    toggleTrackActive: {
+      backgroundColor: theme.colors.primary,
+    },
+    toggleThumb: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      backgroundColor: theme.colors.white,
+      alignSelf: 'flex-start',
+    },
+    toggleThumbActive: {
+      alignSelf: 'flex-end',
+    },
+    foodAdvisoryBanner: {
+      backgroundColor: theme.colors.warningSoft,
+      borderWidth: 1,
+      borderColor: theme.colors.warning + '55',
+      borderRadius: theme.radius.md,
+      padding: theme.spacing.md,
+    },
+    advisoryTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 4,
+    },
+    foodAdvisoryTitle: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.warning,
+    },
+    foodAdvisoryText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      lineHeight: 17,
+    },
+    privacyTipRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      marginTop: 8,
+    },
+    foodAdvisoryPrivacyText: {
+      flex: 1,
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.warning,
+      lineHeight: 17,
+    },
+    inputSubLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+      marginBottom: 8,
+    },
+    fieldSpacing: {
+      marginTop: theme.spacing.md,
+    },
+  });

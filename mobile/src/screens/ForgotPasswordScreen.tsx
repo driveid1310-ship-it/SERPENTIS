@@ -1,24 +1,22 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
+import Screen from '../components/Screen/Screen';
+import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthField from '../components/AuthField/AuthField';
 import AuthButton from '../components/AuthButton/AuthButton';
+import AppIcon from '../components/Icon/AppIcon';
 import {
   AuthServiceError,
   requestPasswordReset,
 } from '../services/authService';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 type ForgotPasswordScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
   'ForgotPassword'
@@ -32,7 +30,7 @@ export default function ForgotPasswordScreen({
   navigation,
 }: ForgotPasswordScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -67,80 +65,66 @@ export default function ForgotPasswordScreen({
   }, [email, navigation]);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <AuthHeader
-          title="Reset Password"
-          subtitle="Enter your account email and we'll send a verification code."
-          onBackPress={handleBackPress}
+    <Screen scrollable keyboardAvoiding padded contentContainerStyle={styles.scrollContent}>
+      <AuthHeader
+        title="Reset Password"
+        subtitle="Enter your account email and we will send a 6-digit verification code."
+        onBackPress={handleBackPress}
+      />
+
+      <AppCard elevation="md" style={styles.card}>
+        <AuthField
+          label="Email Address"
+          placeholder="you@example.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          editable={!isSubmitting}
+          errorMessage={error ?? undefined}
+          leftIcon={<AppIcon name="user" size="sm" color={theme.colors.textTertiary} />}
         />
 
-        <View style={styles.card}>
-          <AuthField
-            label="Email"
-            placeholder="you@example.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            editable={!isSubmitting}
-            errorMessage={error ?? undefined}
-          />
+        <AuthButton
+          label="Send Verification Code"
+          onPress={handleSubmitPress}
+          loading={isSubmitting}
+          style={styles.submitButton}
+        />
 
-          <AuthButton
-            label="Send Code"
-            onPress={handleSubmitPress}
-            loading={isSubmitting}
-            style={styles.submitButton}
-          />
-
-          <Text
-            style={styles.backLinkText}
-            onPress={isSubmitting ? undefined : handleBackPress}
-            suppressHighlighting
-          >
-            Back to Login
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <Pressable
+          onPress={isSubmitting ? undefined : handleBackPress}
+          style={styles.backLinkBtn}
+          hitSlop={8}
+        >
+          <Text style={styles.backLinkText}>Back to Sign In</Text>
+        </Pressable>
+      </AppCard>
+    </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
-  },
-  card: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.xl,
-  },
-  submitButton: {
-    marginTop: theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
-  },
-  backLinkText: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-    textAlign: 'center',
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xl,
+    },
+    card: {
+      padding: theme.spacing.lg,
+    },
+    submitButton: {
+      marginTop: theme.spacing.xs,
+      marginBottom: theme.spacing.md,
+    },
+    backLinkBtn: {
+      alignSelf: 'center',
+      paddingVertical: theme.spacing.xs,
+    },
+    backLinkText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.primary,
+    },
+  });

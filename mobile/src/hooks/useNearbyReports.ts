@@ -54,7 +54,11 @@ export function useNearbyReports(
       typeof longitude !== 'number' ||
       typeof latitude !== 'number' ||
       !Number.isFinite(longitude) ||
-      !Number.isFinite(latitude)
+      !Number.isFinite(latitude) ||
+      longitude < -180 ||
+      longitude > 180 ||
+      latitude < -90 ||
+      latitude > 90
     ) {
       activeRequestKey.current = null;
       setReports([]);

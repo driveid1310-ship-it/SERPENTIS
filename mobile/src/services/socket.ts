@@ -1,23 +1,30 @@
 import { io, Socket } from 'socket.io-client';
 import { getToken } from '../utils/storage';
-
-// Needs to match the backend URL
-import { API_BASE_URL } from '../config/env';
+import { ENV_CONFIG_ERROR, SOCKET_URL } from '../config/env';
 
 let socket: Socket | null = null;
 
 export const initSocket = async () => {
-  if (socket) return socket;
-  
+  if (ENV_CONFIG_ERROR) {
+    return null;
+  }
+
+  if (socket) {
+    return socket;
+  }
+
   const token = await getToken();
-  if (!token) return null;
+  if (!token) {
+    return null;
+  }
 
-  const url = API_BASE_URL.replace('/api', '');
-
-  socket = io(url, {
+  socket = io(SOCKET_URL, {
     auth: {
-      token: token,
+      token,
     },
+    transports: ['polling', 'websocket'],
+    secure: SOCKET_URL.startsWith('https://'),
+    timeout: 20000,
   });
 
   return socket;
