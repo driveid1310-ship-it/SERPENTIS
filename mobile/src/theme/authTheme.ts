@@ -1,30 +1,16 @@
-import { Colors, Spacing, Typography, Radius, Shadows } from './index';
+import { themes, Spacing, Typography, Radius, Shadows } from './index';
+
+const dark = themes.civicDark;
 
 export const authTheme = {
   colors: {
-    ...Colors,
-
-    background: Colors.background,
-    surface: Colors.surface,
-    surfaceElevated: Colors.surface,
-
-    glass: Colors.surface,
-    glassBorder: Colors.border,
-
-    border: Colors.border,
-
-    accent: Colors.primary,
-    accentMuted: Colors.primaryLight,
-
-    textPrimary: Colors.textPrimary,
-    textSecondary: Colors.textSecondary,
-
-    placeholder: Colors.placeholder,
-
-    error: Colors.error,
-    errorMuted: '#FBEAEA',
+    ...dark.colors,
+    glass: dark.colors.surface,
+    glassBorder: dark.colors.border,
+    accentMuted: dark.colors.primarySoft,
+    textPrimary: dark.colors.text,
+    errorMuted: dark.colors.errorSoft,
   },
-
   spacing: Spacing,
   typography: Typography,
   radius: Radius,

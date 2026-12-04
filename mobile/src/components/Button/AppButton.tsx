@@ -1,13 +1,13 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   Pressable,
   Text,
   View,
   ActivityIndicator,
   StyleSheet,
-  StyleProp,
-  ViewStyle,
-  TextStyle,
+  type StyleProp,
+  type ViewStyle,
+  type TextStyle,
 } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -16,13 +16,16 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
+import type { ThemeTokens } from '../../theme/themes';
 
-export type AppButtonVariant = 'primary' | 'secondary' | 'outline';
+export type AppButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type AppButtonSize = 'sm' | 'md' | 'lg';
 
 export interface AppButtonProps {
   label: string;
   onPress: () => void;
   variant?: AppButtonVariant;
+  size?: AppButtonSize;
   loading?: boolean;
   disabled?: boolean;
   leftIcon?: React.ReactNode;
@@ -39,6 +42,7 @@ export default function AppButton({
   label,
   onPress,
   variant = 'primary',
+  size = 'md',
   loading = false,
   disabled = false,
   leftIcon,
@@ -48,35 +52,9 @@ export default function AppButton({
   fullWidth = true,
   testID,
 }: AppButtonProps) {
-  
   const { theme } = useTheme();
-  
-  const getStyles = () => StyleSheet.create({
-    base: {
-      borderRadius: theme.radius.md,
-      paddingVertical: theme.spacing.md,
-      paddingHorizontal: theme.spacing.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexDirection: 'row',
-    },
-    fullWidth: { width: '100%' },
-    primary: { backgroundColor: theme.colors.primary },
-    secondary: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
-    outline: { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.colors.primary },
-    disabled: { opacity: 0.5 },
-    content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-    iconLeft: { marginRight: theme.spacing.sm },
-    iconRight: { marginLeft: theme.spacing.sm },
-    labelBase: { fontSize: theme.typography.fontSizes.md, fontWeight: theme.typography.fontWeights.bold, letterSpacing: 1 },
-    labelPrimary: { color: theme.colors.background },
-    labelSecondary: { color: theme.colors.text },
-    labelOutline: { color: theme.colors.primary },
-    labelDisabled: { opacity: 0.9 },
-  });
-  const styles = getStyles();
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
-  
   const scale = useSharedValue(1);
   const isInteractionDisabled = disabled || loading;
 
@@ -105,27 +83,12 @@ export default function AppButton({
     onPress();
   }, [isInteractionDisabled, onPress]);
 
-  const containerStyle: StyleProp<ViewStyle>[] = [
-    styles.base,
-    variant === 'primary' && styles.primary,
-    variant === 'secondary' && styles.secondary,
-    variant === 'outline' && styles.outline,
-    fullWidth && styles.fullWidth,
-    isInteractionDisabled && styles.disabled,
-    style,
-  ];
-
-  const labelStyle: StyleProp<TextStyle>[] = [
-    styles.labelBase,
-    variant === 'primary' && styles.labelPrimary,
-    variant === 'secondary' && styles.labelSecondary,
-    variant === 'outline' && styles.labelOutline,
-    isInteractionDisabled && styles.labelDisabled,
-    textStyle,
-  ];
-
   const indicatorColor =
-    variant === 'primary' ? theme.colors.background : theme.colors.accent;
+    variant === 'primary'
+      ? theme.colors.onPrimary
+      : variant === 'danger'
+        ? theme.colors.white
+        : theme.colors.primary;
 
   return (
     <AnimatedPressable
@@ -136,14 +99,30 @@ export default function AppButton({
       disabled={isInteractionDisabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: isInteractionDisabled, busy: loading }}
-      style={[containerStyle, animatedStyle]}
+      style={[
+        styles.base,
+        styles[`size_${size}`],
+        styles[variant],
+        fullWidth && styles.fullWidth,
+        isInteractionDisabled && styles.disabled,
+        style,
+        animatedStyle,
+      ]}
     >
       {loading ? (
         <ActivityIndicator color={indicatorColor} size="small" />
       ) : (
         <View style={styles.content}>
           {leftIcon ? <View style={styles.iconLeft}>{leftIcon}</View> : null}
-          <Text style={labelStyle} numberOfLines={1}>
+          <Text
+            style={[
+              styles.labelBase,
+              styles[`labelSize_${size}`],
+              styles[`label_${variant}`],
+              textStyle,
+            ]}
+            numberOfLines={1}
+          >
             {label}
           </Text>
           {rightIcon ? <View style={styles.iconRight}>{rightIcon}</View> : null}
@@ -153,3 +132,91 @@ export default function AppButton({
   );
 }
 
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    base: {
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+    },
+    size_sm: {
+      minHeight: 38,
+      paddingVertical: 8,
+      paddingHorizontal: 14,
+    },
+    size_md: {
+      minHeight: 48,
+      paddingVertical: 12,
+      paddingHorizontal: 18,
+    },
+    size_lg: {
+      minHeight: 54,
+      paddingVertical: 14,
+      paddingHorizontal: 22,
+    },
+    fullWidth: {
+      width: '100%',
+    },
+    primary: {
+      backgroundColor: theme.colors.primary,
+    },
+    secondary: {
+      backgroundColor: theme.colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+    },
+    outline: {
+      backgroundColor: 'transparent',
+      borderWidth: 1.25,
+      borderColor: theme.colors.primary,
+    },
+    ghost: {
+      backgroundColor: 'transparent',
+    },
+    danger: {
+      backgroundColor: theme.colors.error,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    content: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconLeft: {
+      marginRight: theme.spacing.sm,
+    },
+    iconRight: {
+      marginLeft: theme.spacing.sm,
+    },
+    labelBase: {
+      fontWeight: theme.typography.fontWeights.semibold,
+      letterSpacing: 0.25,
+    },
+    labelSize_sm: {
+      fontSize: theme.typography.fontSizes.sm,
+    },
+    labelSize_md: {
+      fontSize: theme.typography.fontSizes.md,
+    },
+    labelSize_lg: {
+      fontSize: theme.typography.fontSizes.md,
+    },
+    label_primary: {
+      color: theme.colors.onPrimary,
+    },
+    label_secondary: {
+      color: theme.colors.text,
+    },
+    label_outline: {
+      color: theme.colors.primary,
+    },
+    label_ghost: {
+      color: theme.colors.primary,
+    },
+    label_danger: {
+      color: theme.colors.white,
+    },
+  });

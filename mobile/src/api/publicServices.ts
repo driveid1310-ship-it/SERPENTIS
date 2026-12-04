@@ -30,3 +30,17 @@ export async function getPublicServicesByCategoryRequest(
 
   return response.data;
 }
+
+export async function getNearbyPublicServicesRequest(params: {
+  lng: number;
+  lat: number;
+  distance: number;
+  limit?: number;
+}): Promise<ApiResponse<PublicServicesData>> {
+  const response = await axiosInstance.get<ApiResponse<PublicServicesData>>(
+    '/public-services/nearby',
+    { params },
+  );
+
+  return response.data;
+}

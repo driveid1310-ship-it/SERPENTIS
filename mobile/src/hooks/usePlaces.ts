@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchPublicServices, PlaceServiceError } from '../services/placeService';
+import { NEARBY_REPORTS_RADIUS_METERS } from '../config/map';
+import {
+  fetchNearbyPublicServices,
+  fetchPublicServices,
+  PlaceServiceError,
+} from '../services/placeService';
 import type { PublicService, ServiceCategory } from '../types/publicService';
+import type { GeoJSONPoint } from '../types/report';
 
-export type PlacesStatus = 'loading' | 'success' | 'empty' | 'error';
+export type PlacesStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error';
+
+export interface UsePlacesOptions {
+  location?: GeoJSONPoint | null;
+  distanceMeters?: number;
+  nearbyOnly?: boolean;
+}
 
 interface UsePlacesResult {
   status: PlacesStatus;
@@ -11,8 +23,23 @@ interface UsePlacesResult {
   refetch: () => void;
 }
 
-export function usePlaces(category: ServiceCategory | null): UsePlacesResult {
-  const [status, setStatus] = useState<PlacesStatus>('loading');
+export function usePlaces(
+  category: ServiceCategory | null,
+  options: UsePlacesOptions = {},
+): UsePlacesResult {
+  const {
+    location = null,
+    distanceMeters = NEARBY_REPORTS_RADIUS_METERS,
+    nearbyOnly = false,
+  } = options;
+
+  const longitude = location?.coordinates?.[0];
+  const latitude = location?.coordinates?.[1];
+  const hasLocation = location !== null && location !== undefined;
+
+  const [status, setStatus] = useState<PlacesStatus>(
+    nearbyOnly && !hasLocation ? 'idle' : 'loading',
+  );
   const [services, setServices] = useState<PublicService[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [refetchIndex, setRefetchIndex] = useState(0);
@@ -20,10 +47,51 @@ export function usePlaces(category: ServiceCategory | null): UsePlacesResult {
   useEffect(() => {
     let isActive = true;
 
+    if (nearbyOnly) {
+      if (!hasLocation) {
+        setServices([]);
+        setStatus('idle');
+        setErrorMessage(null);
+        return () => {
+          isActive = false;
+        };
+      }
+
+      if (
+        typeof longitude !== 'number' ||
+        typeof latitude !== 'number' ||
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(latitude) ||
+        longitude < -180 ||
+        longitude > 180 ||
+        latitude < -90 ||
+        latitude > 90
+      ) {
+        setServices([]);
+        setStatus('error');
+        setErrorMessage('The current location is invalid.');
+        return () => {
+          isActive = false;
+        };
+      }
+    }
+
     setStatus('loading');
     setErrorMessage(null);
 
-    fetchPublicServices(category)
+    const request =
+      nearbyOnly &&
+      typeof longitude === 'number' &&
+      typeof latitude === 'number'
+        ? fetchNearbyPublicServices(
+            longitude,
+            latitude,
+            distanceMeters,
+            category,
+          )
+        : fetchPublicServices(category);
+
+    request
       .then((result) => {
         if (!isActive) {
           return;
@@ -47,7 +115,7 @@ export function usePlaces(category: ServiceCategory | null): UsePlacesResult {
     return () => {
       isActive = false;
     };
-  }, [category, refetchIndex]);
+  }, [category, distanceMeters, hasLocation, latitude, longitude, nearbyOnly, refetchIndex]);
 
   const refetch = useCallback(() => {
     setRefetchIndex((previous) => previous + 1);

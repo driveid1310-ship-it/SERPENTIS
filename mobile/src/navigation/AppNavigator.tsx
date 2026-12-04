@@ -1,7 +1,10 @@
 import React from 'react';
 import { NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import {
+  createBottomTabNavigator,
+  type BottomTabBarProps,
+} from '@react-navigation/bottom-tabs';
 
 import SplashScreen from '../screens/SplashScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -41,8 +44,7 @@ import CityAssistantScreen from '../screens/CityAssistantScreen';
 import CityIntelligenceScreen from '../screens/CityIntelligenceScreen';
 import CitySelectorScreen from '../screens/CitySelectorScreen';
 
-import { useTheme } from '../context/ThemeContext';
-import { Text, Platform } from 'react-native';
+import CustomTabBar from '../components/Navigation/CustomTabBar';
 
 export type MainTabParamList = {
   HomeTab: undefined;
@@ -110,88 +112,42 @@ export type RootStackParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
 
-const renderHomeIcon = ({ color }: { color: string }) => (
-  <Text style={[tabIconStyles.icon, { color }]}>⌂</Text>
+const renderCustomTabBar = (props: BottomTabBarProps) => (
+  <CustomTabBar {...props} />
 );
-const renderMapIcon = ({ color }: { color: string }) => (
-  <Text style={[tabIconStyles.icon, { color }]}>📍</Text>
-);
-const renderReportIcon = ({ color }: { color: string }) => (
-  <Text style={[tabIconStyles.plusIcon, { color }]}>+</Text>
-);
-const renderCommunityIcon = ({ color }: { color: string }) => (
-  <Text style={[tabIconStyles.icon, { color }]}>👥</Text>
-);
-const renderProfileIcon = ({ color }: { color: string }) => (
-  <Text style={[tabIconStyles.icon, { color }]}>👤</Text>
-);
-
-const tabIconStyles = {
-  icon: { fontSize: 18 },
-  plusIcon: { fontSize: 24, fontWeight: 'bold' as const, marginBottom: -2 },
-};
 
 function MainTabs() {
-  const { theme } = useTheme();
   return (
     <Tab.Navigator
+      tabBar={renderCustomTabBar}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: theme.colors.primary,
-        tabBarInactiveTintColor: theme.colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: '#0a0a0a', // near-black
-          borderTopColor: '#222222',
-          height: Platform.OS === 'ios' ? 85 : 65,
-          paddingBottom: Platform.OS === 'ios' ? 25 : 10,
-          paddingTop: 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: 'bold',
-          marginTop: 4,
-        }
       }}
     >
       <Tab.Screen
         name="HomeTab"
-        component={HomeScreen as any}
-        options={{
-          tabBarLabel: 'Home',
-          tabBarIcon: renderHomeIcon,
-        }}
+        component={HomeScreen as React.ComponentType<any>}
+        options={{ tabBarLabel: 'Home' }}
       />
       <Tab.Screen
         name="Map"
-        component={MapScreen as any}
-        options={{
-          tabBarLabel: 'Map',
-          tabBarIcon: renderMapIcon,
-        }}
+        component={MapScreen as React.ComponentType<any>}
+        options={{ tabBarLabel: 'Map' }}
       />
       <Tab.Screen
         name="ReportIssue"
-        component={ReportIssueScreen as any}
-        options={{
-          tabBarLabel: 'Report',
-          tabBarIcon: renderReportIcon,
-        }}
+        component={ReportIssueScreen as React.ComponentType<any>}
+        options={{ tabBarLabel: 'Report' }}
       />
       <Tab.Screen
         name="Community"
-        component={CommunityScreen as any}
-        options={{
-          tabBarLabel: 'Community',
-          tabBarIcon: renderCommunityIcon,
-        }}
+        component={CommunityScreen as React.ComponentType<any>}
+        options={{ tabBarLabel: 'Community' }}
       />
       <Tab.Screen
         name="Profile"
-        component={ProfileScreen as any}
-        options={{
-          tabBarLabel: 'Profile',
-          tabBarIcon: renderProfileIcon,
-        }}
+        component={ProfileScreen as React.ComponentType<any>}
+        options={{ tabBarLabel: 'Profile' }}
       />
     </Tab.Navigator>
   );
@@ -203,8 +159,14 @@ export default function AppNavigator() {
       initialRouteName="Splash"
       screenOptions={{
         headerShown: false,
+        animation: 'slide_from_right',
       }}
     >
+      <Stack.Screen name="Splash" component={SplashScreen} />
+      <Stack.Screen name="Login" component={LoginScreen} />
+      <Stack.Screen name="Signup" component={SignupScreen} />
+      <Stack.Screen name="Home" component={MainTabs} />
+
       <Stack.Screen name="ReportDetails" component={ReportDetailsScreen} />
       <Stack.Screen name="CreateGroup" component={CreateGroupScreen} />
       <Stack.Screen name="GroupDetails" component={GroupDetailsScreen} />
@@ -223,23 +185,16 @@ export default function AppNavigator() {
       <Stack.Screen name="CityAssistant" component={CityAssistantScreen} />
       <Stack.Screen name="CityIntelligence" component={CityIntelligenceScreen} />
       <Stack.Screen name="CitySelector" component={CitySelectorScreen} />
-      
-      <Stack.Screen name="Splash" component={SplashScreen} />
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Signup" component={SignupScreen} />
-      
-      {/* Home is now the Tab Navigator */}
-      <Stack.Screen name="Home" component={MainTabs} />
-      
+
       <Stack.Screen name="Places" component={PlacesScreen} />
       <Stack.Screen name="SOS" component={SosScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="Heritage" component={HeritageScreen} />
-      
+
       <Stack.Screen name="EditProfile" component={EditProfileScreen} />
       <Stack.Screen name="PrivacySecurity" component={PrivacySecurityScreen} />
       <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
-      
+
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="OtpVerification" component={OtpVerificationScreen} />
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />

@@ -1,19 +1,16 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
+import Screen from '../components/Screen/Screen';
+import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthField from '../components/AuthField/AuthField';
 import AuthButton from '../components/AuthButton/AuthButton';
+import AppIcon from '../components/Icon/AppIcon';
 
 type SignupScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -26,7 +23,7 @@ interface SignupScreenProps {
 
 export default function SignupScreen({ navigation }: SignupScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { register } = useAuth();
 
   const [fullName, setFullName] = useState('');
@@ -81,139 +78,132 @@ export default function SignupScreen({ navigation }: SignupScreenProps) {
   }, [navigation]);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <AuthHeader
-          title="Create Account"
-          subtitle="Join your community and start reporting local issues."
+    <Screen scrollable keyboardAvoiding padded contentContainerStyle={styles.scrollContent}>
+      <AuthHeader
+        title="Create Account"
+        subtitle="Join your city community and report local civic & environmental issues."
+        onBackPress={() => navigation.goBack()}
+      />
+
+      <AppCard elevation="md" style={styles.card}>
+        <AuthField
+          label="Full Name"
+          placeholder="Aarav Sharma"
+          value={fullName}
+          onChangeText={setFullName}
+          autoCapitalize="words"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          leftIcon={<AppIcon name="user" size="sm" color={theme.colors.textTertiary} />}
         />
 
-        <View style={styles.card}>
-          <AuthField
-            label="Full Name"
-            placeholder="John Doe"
-            value={fullName}
-            onChangeText={setFullName}
-            autoCapitalize="words"
-            autoCorrect={false}
-            editable={!isSubmitting}
-          />
+        <AuthField
+          label="Email Address"
+          placeholder="you@example.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          editable={!isSubmitting}
+          leftIcon={<AppIcon name="globe" size="sm" color={theme.colors.textTertiary} />}
+        />
 
-          <AuthField
-            label="Email"
-            placeholder="you@example.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            editable={!isSubmitting}
-          />
+        <AuthField
+          label="Password"
+          placeholder="At least 8 characters"
+          value={password}
+          onChangeText={setPassword}
+          isPassword
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          leftIcon={<AppIcon name="lock" size="sm" color={theme.colors.textTertiary} />}
+        />
 
-          <AuthField
-            label="Password"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            isPassword
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-          />
+        <AuthField
+          label="Confirm Password"
+          placeholder="Re-enter your password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          isPassword
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          leftIcon={<AppIcon name="shield-check" size="sm" color={theme.colors.textTertiary} />}
+        />
 
-          <AuthField
-            label="Confirm Password"
-            placeholder="••••••••"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            isPassword
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-          />
-
-          {error ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <AuthButton
-            label="Create Account"
-            onPress={handleCreateAccountPress}
-            loading={isSubmitting}
-            style={styles.createAccountButton}
-          />
-
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>Already have an account?</Text>
-            <Text
-              style={styles.loginLinkText}
-              onPress={isSubmitting ? undefined : handleLoginLinkPress}
-              suppressHighlighting
-            >
-              {' '}
-              Log In
-            </Text>
+        {error ? (
+          <View style={styles.errorBanner}>
+            <AppIcon name="alert-circle" size="sm" color={theme.colors.error} />
+            <Text style={styles.errorBannerText}>{error}</Text>
           </View>
+        ) : null}
+
+        <AuthButton
+          label="Create Account"
+          onPress={handleCreateAccountPress}
+          loading={isSubmitting}
+          style={styles.createAccountButton}
+        />
+
+        <View style={styles.footerRow}>
+          <Text style={styles.footerText}>Already have an account?</Text>
+          <Pressable
+            onPress={isSubmitting ? undefined : handleLoginLinkPress}
+            hitSlop={8}
+          >
+            <Text style={styles.loginLinkText}> Sign In</Text>
+          </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </AppCard>
+    </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
-  },
-  card: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.xl,
-  },
-  errorBanner: {
-    backgroundColor: theme.colors.error + "20",
-    borderRadius: theme.radius.sm,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
-  },
-  errorBannerText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.error,
-  },
-  createAccountButton: {
-    marginBottom: theme.spacing.lg,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-  },
-  footerText: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  loginLinkText: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xl,
+    },
+    card: {
+      padding: theme.spacing.lg,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      backgroundColor: theme.colors.errorSoft,
+      borderWidth: 1,
+      borderColor: theme.colors.error + '45',
+      borderRadius: theme.radius.md,
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.sm,
+      marginBottom: theme.spacing.lg,
+    },
+    errorBannerText: {
+      flex: 1,
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.error,
+      lineHeight: 18,
+    },
+    createAccountButton: {
+      marginBottom: theme.spacing.lg,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexWrap: 'wrap',
+    },
+    footerText: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+    },
+    loginLinkText: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+    },
+  });

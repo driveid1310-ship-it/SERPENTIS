@@ -80,7 +80,7 @@ def serpentisApiUrl = (
     project.findProperty("SERPENTIS_API_URL") ?:
     System.getenv("SERPENTIS_API_BASE_URL") ?:
     System.getenv("SERPENTIS_API_URL") ?:
-    ""
+    "https://serpentis-api.onrender.com/api"
 ).toString().replace('"', '\\"')
 
 /**

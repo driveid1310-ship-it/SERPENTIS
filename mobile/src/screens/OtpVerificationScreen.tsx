@@ -1,20 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
+import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthButton from '../components/AuthButton/AuthButton';
 import OtpInput from '../components/OtpInput/OtpInput';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import {
   AuthServiceError,
   requestPasswordReset,
@@ -31,7 +25,7 @@ export default function OtpVerificationScreen({
   route,
 }: OtpVerificationScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -51,13 +45,15 @@ export default function OtpVerificationScreen({
     return () => clearInterval(countdown);
   }, [resendCountdown]);
 
-  const handleOtpChange = useCallback((value: string) => {
-    setOtp(value);
-
-    if (errorMessage) {
-      setErrorMessage('');
-    }
-  }, [errorMessage]);
+  const handleOtpChange = useCallback(
+    (value: string) => {
+      setOtp(value);
+      if (errorMessage) {
+        setErrorMessage('');
+      }
+    },
+    [errorMessage],
+  );
 
   const handleVerify = useCallback(async () => {
     if (otp.length !== 6) {
@@ -119,97 +115,84 @@ export default function OtpVerificationScreen({
       : 'Resend code';
 
   return (
-    <Screen>
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.container}>
-          <AuthHeader
-            title="Verify Code"
-            subtitle={`Enter the 6-digit code if an account exists for ${email}`}
-            onBackPress={handleBackPress}
-          />
+    <Screen scrollable keyboardAvoiding padded contentContainerStyle={styles.scrollContent}>
+      <AuthHeader
+        title="Verify Code"
+        subtitle={`Enter the 6-digit code sent to ${email}`}
+        onBackPress={handleBackPress}
+      />
 
-          <View style={styles.content}>
-            <OtpInput
-              value={otp}
-              onChangeValue={handleOtpChange}
-              errorMessage={errorMessage}
-              autoFocus
-            />
+      <AppCard elevation="md" style={styles.card}>
+        <OtpInput
+          value={otp}
+          onChangeValue={handleOtpChange}
+          errorMessage={errorMessage}
+          autoFocus
+        />
 
-            <Text style={styles.helperText}>
-              If you don't receive a code, check your spam folder or request a
-              new one.
-            </Text>
+        <Text style={styles.helperText}>
+          If you do not see the email, check your spam folder or wait for the timer to resend.
+        </Text>
 
-            <Pressable
-              onPress={handleResend}
-              disabled={loading || resendCountdown > 0}
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: loading || resendCountdown > 0,
-              }}
-              style={styles.resendButton}
-            >
-              <Text
-                style={[
-                  styles.resendText,
-                  (loading || resendCountdown > 0) && styles.resendDisabled,
-                ]}
-              >
-                {loading ? 'Sending...' : resendLabel}
-              </Text>
-            </Pressable>
+        <Pressable
+          onPress={handleResend}
+          disabled={loading || resendCountdown > 0}
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: loading || resendCountdown > 0,
+          }}
+          style={styles.resendButton}
+        >
+          <Text
+            style={[
+              styles.resendText,
+              (loading || resendCountdown > 0) && styles.resendDisabled,
+            ]}
+          >
+            {loading ? 'Sending...' : resendLabel}
+          </Text>
+        </Pressable>
 
-            <AuthButton
-              label="VERIFY CODE"
-              onPress={handleVerify}
-              loading={loading}
-              disabled={otp.length !== 6}
-            />
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+        <AuthButton
+          label="Verify Code"
+          onPress={handleVerify}
+          loading={loading}
+          disabled={otp.length !== 6}
+        />
+      </AppCard>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  keyboardView: {
-    flex: 1,
-  },
-
-  container: {
-    flex: 1,
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.lg,
-  },
-
-  content: {
-    width: '100%',
-  },
-
-  helperText: {
-    marginTop: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-    color: theme.colors.textSecondary,
-    fontSize: theme.typography.fontSizes.sm,
-    lineHeight: 20,
-  },
-  resendButton: {
-    alignSelf: 'center',
-    marginBottom: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
-  },
-  resendText: {
-    color: theme.colors.primary,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-  },
-  resendDisabled: {
-    opacity: 0.55,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xl,
+    },
+    card: {
+      padding: theme.spacing.lg,
+    },
+    helperText: {
+      marginTop: theme.spacing.sm,
+      marginBottom: theme.spacing.md,
+      color: theme.colors.textSecondary,
+      fontSize: theme.typography.fontSizes.xs,
+      lineHeight: 18,
+      textAlign: 'center',
+    },
+    resendButton: {
+      alignSelf: 'center',
+      marginBottom: theme.spacing.lg,
+      paddingVertical: theme.spacing.xs,
+      paddingHorizontal: theme.spacing.md,
+    },
+    resendText: {
+      color: theme.colors.primary,
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+    },
+    resendDisabled: {
+      color: theme.colors.textTertiary,
+    },
+  });

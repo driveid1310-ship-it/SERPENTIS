@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import type { ThemeTokens } from '../../theme/themes';
 
 export interface MiniBarItem {
   label: string;
@@ -22,7 +23,7 @@ export default function MiniBarChart({
   emptyMessage = 'No data available for chart.',
 }: MiniBarChartProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
   const validValues = items
     .map((i) => i.value)
@@ -43,14 +44,16 @@ export default function MiniBarChart({
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>{title}</Text>
-        <Text style={styles.unitLabel}>{unit}</Text>
+        <View style={styles.unitBadge}>
+          <Text style={styles.unitLabel}>{unit}</Text>
+        </View>
       </View>
       <View style={styles.barsRow}>
         {items.map((item, index) => {
           const v = item.value;
           const heightPct =
             v !== null && Number.isFinite(v)
-              ? Math.max(8, Math.round((Math.max(0, v) / maxVal) * 100))
+              ? Math.max(10, Math.round((Math.max(0, v) / maxVal) * 100))
               : 0;
           return (
             <View key={`${item.label}-${index}`} style={styles.barCol}>
@@ -81,24 +84,33 @@ export default function MiniBarChart({
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
     container: {
-      paddingVertical: theme.spacing.sm,
+      paddingVertical: theme.spacing.xs,
     },
     headerRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: theme.spacing.sm,
+      marginBottom: theme.spacing.md,
     },
     title: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: 'bold',
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
       color: theme.colors.text,
     },
+    unitBadge: {
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: theme.radius.round,
+      borderWidth: 1,
+      borderColor: theme.colors.border,
+    },
     unitLabel: {
-      fontSize: theme.typography.fontSizes.xs,
+      fontSize: 11,
+      fontWeight: theme.typography.fontWeights.semibold,
       color: theme.colors.textSecondary,
     },
     emptyText: {
@@ -110,8 +122,8 @@ const getStyles = (theme: any) =>
       flexDirection: 'row',
       alignItems: 'flex-end',
       justifyContent: 'space-between',
-      height: 110,
-      gap: 4,
+      height: 124,
+      gap: 6,
     },
     barCol: {
       flex: 1,
@@ -120,25 +132,26 @@ const getStyles = (theme: any) =>
       justifyContent: 'flex-end',
     },
     valueLabel: {
-      fontSize: 10,
+      fontSize: 11,
+      fontWeight: theme.typography.fontWeights.semibold,
       color: theme.colors.textSecondary,
       marginBottom: 4,
     },
     barTrack: {
-      width: '70%',
-      height: 68,
-      backgroundColor: theme.colors.background,
-      borderRadius: 4,
+      width: '68%',
+      height: 76,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderRadius: theme.radius.sm,
       justifyContent: 'flex-end',
       overflow: 'hidden',
     },
     barFill: {
       width: '100%',
-      borderRadius: 4,
+      borderRadius: theme.radius.sm,
     },
     axisLabel: {
-      fontSize: 10,
+      fontSize: 11,
       color: theme.colors.textTertiary,
-      marginTop: 4,
+      marginTop: 6,
     },
   });
