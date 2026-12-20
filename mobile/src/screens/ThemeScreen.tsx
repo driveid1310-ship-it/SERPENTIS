@@ -8,6 +8,7 @@ import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppIcon from '../components/Icon/AppIcon';
+import AppButton from '../components/Button/AppButton';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Theme'>;
@@ -117,6 +118,34 @@ export default function ThemeScreen({ navigation }: Props) {
             );
           })}
         </View>
+
+        <AppCard elevation="sm" style={styles.showcaseCard}>
+          <View style={styles.headerRow}>
+            <View style={styles.titleRow}>
+              <View
+                style={[
+                  styles.modeIconBox,
+                  { backgroundColor: theme.colors.infoSoft },
+                ]}
+              >
+                <AppIcon name="sparkles" size="sm" color={theme.colors.info} />
+              </View>
+              <View>
+                <Text style={styles.themeTitle}>SERPENTIS Design System</Text>
+                <Text style={styles.themeMode}>
+                  Inspect live AQI badges, buttons & iconography
+                </Text>
+              </View>
+            </View>
+          </View>
+          <AppButton
+            label="Open Design Showcase"
+            variant="outline"
+            size="sm"
+            onPress={() => navigation.navigate('DesignShowcase')}
+            leftIcon={<AppIcon name="layers" size="xs" color={theme.colors.primary} />}
+          />
+        </AppCard>
       </View>
     </Screen>
   );
@@ -214,5 +243,9 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.textSecondary,
       marginTop: theme.spacing.sm,
       lineHeight: 18,
+    },
+    showcaseCard: {
+      padding: theme.spacing.md,
+      marginTop: theme.spacing.xs,
     },
   });

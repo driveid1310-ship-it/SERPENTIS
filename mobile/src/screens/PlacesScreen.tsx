@@ -1,11 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
@@ -77,7 +78,7 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
   }, [locationStatus, requestLocation, useNearbyMode]);
 
   const effectiveStatus = useNearbyMode
-    ? locationStatus === 'checking'
+    ? locationStatus === 'checking' || locationStatus === 'idle'
       ? 'loading'
       : locationStatus === 'unavailable'
         ? 'location-error'
@@ -118,10 +119,25 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
                 : 'Use Current Location'
             }
             onPress={handleUseCurrentLocationPress}
-            variant="outline"
-            size="sm"
+            variant={
+              useNearbyMode && locationStatus === 'available'
+                ? 'secondary'
+                : 'primary'
+            }
+            size="md"
             loading={useNearbyMode && locationStatus === 'checking'}
-            leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
+            loadingLabel="Locating..."
+            leftIcon={
+              <AppIcon
+                name="navigation"
+                size="xs"
+                color={
+                  useNearbyMode && locationStatus === 'available'
+                    ? theme.colors.text
+                    : theme.colors.onPrimary
+                }
+              />
+            }
           />
         </AppCard>
 
@@ -132,30 +148,18 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
         />
 
         <View style={styles.categoryGrid}>
-          {SERVICE_CATEGORY_OPTIONS.map((category) => {
-            const isSelected = selectedCategory === category.key;
-            return (
-              <View key={category.key} style={styles.categoryItem}>
-                <Pressable
-                  onPress={() => handleCategoryPress(category.key)}
-                  style={[
-                    styles.categoryChip,
-                    isSelected && styles.categoryChipSelected,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryChipText,
-                      isSelected && styles.categoryChipTextSelected,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {category.label}
-                  </Text>
-                </Pressable>
-              </View>
-            );
-          })}
+          {SERVICE_CATEGORY_OPTIONS.map((category) => (
+            <View key={category.key} style={styles.categoryItem}>
+              <ChoiceChip
+                label={category.label}
+                selected={selectedCategory === category.key}
+                onPress={() => handleCategoryPress(category.key)}
+                size="md"
+                fullWidth
+                style={styles.categoryChipOverride}
+              />
+            </View>
+          ))}
         </View>
 
         <SectionHeader
@@ -287,12 +291,6 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.textSecondary,
       marginTop: 2,
     },
-    noticeTextConfirm: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.warning,
-      marginBottom: theme.spacing.sm,
-      lineHeight: 17,
-    },
     categoryGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -304,27 +302,8 @@ const createStyles = (theme: ThemeTokens) =>
       paddingHorizontal: theme.spacing.xs,
       marginBottom: theme.spacing.sm,
     },
-    categoryChip: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
+    categoryChipOverride: {
       borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 12,
-      paddingHorizontal: theme.spacing.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    categoryChipSelected: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    categoryChipText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.textSecondary,
-    },
-    categoryChipTextSelected: {
-      color: theme.colors.primary,
     },
     resultsHeader: {
       marginTop: theme.spacing.xs,

@@ -6,6 +6,8 @@ import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -153,30 +155,18 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
         />
 
         <View style={styles.categoryGrid}>
-          {PLACE_CATEGORY_OPTIONS.map((category) => {
-            const isSelected = selectedCategory === category.key;
-            return (
-              <View key={category.key} style={styles.categoryItem}>
-                <Pressable
-                  onPress={() => handleCategoryPress(category.key)}
-                  style={[
-                    styles.categoryChip,
-                    isSelected && styles.categoryChipSelected,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryChipText,
-                      isSelected && styles.categoryChipTextSelected,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {category.label}
-                  </Text>
-                </Pressable>
-              </View>
-            );
-          })}
+          {PLACE_CATEGORY_OPTIONS.map((category) => (
+            <View key={category.key} style={styles.categoryItem}>
+              <ChoiceChip
+                label={category.label}
+                selected={selectedCategory === category.key}
+                onPress={() => handleCategoryPress(category.key)}
+                size="md"
+                fullWidth
+                style={styles.categoryChipRadius}
+              />
+            </View>
+          ))}
         </View>
 
         <SectionHeader
@@ -247,9 +237,14 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
                     </View>
 
                     <Pressable
-                      style={[
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${isFavorited ? 'Remove favorite' : 'Favorite'} ${place.name}`}
+                      accessibilityState={{ selected: isFavorited }}
+                      style={({ pressed }) => [
                         styles.favoriteButton,
                         isFavorited && styles.favoriteButtonActive,
+                        pressed && styles.pressed,
                       ]}
                       onPress={async () => {
                         await toggleFavorite(place);
@@ -325,31 +320,34 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
                       {reviewError ? (
                         <Text style={styles.reviewError}>{reviewError}</Text>
                       ) : null}
-                      <View style={styles.reviewActions}>
+                      <ButtonGroup style={styles.reviewActions}>
                         <AppButton
                           label="Cancel"
                           onPress={handleCancelReview}
-                          variant="outline"
-                          size="sm"
+                          variant="secondary"
+                          size="md"
+                          fullWidth={false}
                           disabled={isSubmittingReview}
                           style={styles.reviewActionButton}
                         />
                         <AppButton
                           label="Submit Review"
                           onPress={handleSubmitReview}
-                          size="sm"
+                          size="md"
+                          fullWidth={false}
                           loading={isSubmittingReview}
+                          loadingLabel="Saving..."
                           disabled={isSubmittingReview}
                           style={styles.reviewActionButton}
                         />
-                      </View>
+                      </ButtonGroup>
                     </View>
                   ) : (
                     <AppButton
                       label="Write a Review"
                       onPress={() => handleStartReview(place._id)}
                       variant="outline"
-                      size="sm"
+                      size="md"
                       style={styles.reviewStartButton}
                     />
                   )}
@@ -378,27 +376,11 @@ const createStyles = (theme: ThemeTokens) =>
       paddingHorizontal: theme.spacing.xs,
       marginBottom: theme.spacing.sm,
     },
-    categoryChip: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
+    categoryChipRadius: {
       borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 12,
-      paddingHorizontal: theme.spacing.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
-    categoryChipSelected: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    categoryChipText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.textSecondary,
-    },
-    categoryChipTextSelected: {
-      color: theme.colors.primary,
+    pressed: {
+      opacity: 0.78,
     },
     resultsHeader: {
       marginTop: theme.spacing.xs,
@@ -456,12 +438,13 @@ const createStyles = (theme: ThemeTokens) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingVertical: 5,
-      paddingHorizontal: 10,
+      minHeight: 38,
+      paddingVertical: 6,
+      paddingHorizontal: 12,
       borderRadius: theme.radius.round,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
-      borderColor: theme.colors.border,
+      borderColor: theme.colors.borderStrong,
     },
     favoriteButtonActive: {
       borderColor: theme.colors.error + '55',

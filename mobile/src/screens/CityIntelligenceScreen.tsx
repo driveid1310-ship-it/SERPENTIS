@@ -9,10 +9,12 @@ import AppButton from '../components/Button/AppButton';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import {
   estimateCarbonFootprintRequest,
   getScoresRequest,
@@ -29,13 +31,16 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
   const [scores, setScores] = useState<any>(null);
   const [smartCity, setSmartCity] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [carKm, setCarKm] = useState('30');
   const [kwhMonth, setKwhMonth] = useState('180');
   const [carbonResult, setCarbonResult] = useState<any>(null);
+  const [carbonError, setCarbonError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [scRes, capRes] = await Promise.all([
         getScoresRequest({ slug: selectedCity.slug }),
@@ -43,8 +48,13 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
       ]);
       if (scRes.success && 'data' in scRes) setScores(scRes.data);
       if (capRes.success && 'data' in capRes) setSmartCity(capRes.data);
-    } catch {
-      // handled in UI
+      if (!scRes.success && !capRes.success) {
+        setLoadError('Unable to load city intelligence overview.');
+      }
+    } catch (error) {
+      setLoadError(
+        getApiErrorMessage(error, 'Could not load city intelligence data.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -55,14 +65,17 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
   }, [loadAll]);
 
   const handleCalculateCarbon = async () => {
+    setCarbonError(null);
     try {
       const res = await estimateCarbonFootprintRequest({
         carKmPerWeek: Number(carKm) || 0,
         monthlyElectricityKwh: Number(kwhMonth) || 0,
       });
       if (res.success && 'data' in res) setCarbonResult(res.data);
-    } catch {
-      // ignore
+    } catch (error) {
+      setCarbonError(
+        getApiErrorMessage(error, 'Could not compute carbon footprint estimate.'),
+      );
     }
   };
 
@@ -77,6 +90,12 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
       <View style={styles.contentWrap}>
         {loading ? (
           <SkeletonList count={4} />
+        ) : loadError && !scores && !smartCity ? (
+          <ErrorState
+            title="Couldn't load intelligence hub"
+            message={loadError}
+            onRetry={loadAll}
+          />
         ) : (
           <>
             {scores ? (
@@ -227,7 +246,15 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
                 onChangeText={setKwhMonth}
                 keyboardType="numeric"
               />
-              <AppButton label="Estimate Footprint" onPress={handleCalculateCarbon} />
+              <AppButton
+                label="Estimate Footprint"
+                onPress={handleCalculateCarbon}
+                size="md"
+                leftIcon={<AppIcon name="activity" size="xs" color={theme.colors.onPrimary} />}
+              />
+              {carbonError ? (
+                <Text style={styles.disclaimerText}>{carbonError}</Text>
+              ) : null}
               {carbonResult ? (
                 <View style={styles.carbonOut}>
                   <Text style={styles.carbonVal}>

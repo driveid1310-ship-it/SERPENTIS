@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -7,6 +7,8 @@ import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppIcon from '../components/Icon/AppIcon';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
@@ -79,24 +81,22 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
       />
 
       <View style={styles.contentWrap}>
-        <View style={styles.tabRow}>
-          <Pressable
+        <ButtonGroup style={styles.tabRow}>
+          <ChoiceChip
+            label={`Active (${activeAlerts.length})`}
+            selected={tab === 'active'}
             onPress={() => setTab('active')}
-            style={[styles.tabBtn, tab === 'active' && styles.tabBtnActive]}
-          >
-            <Text style={[styles.tabText, tab === 'active' && styles.tabTextActive]}>
-              Active ({activeAlerts.length})
-            </Text>
-          </Pressable>
-          <Pressable
+            size="md"
+            style={styles.tabChip}
+          />
+          <ChoiceChip
+            label={`History (${historyAlerts.length})`}
+            selected={tab === 'history'}
             onPress={() => setTab('history')}
-            style={[styles.tabBtn, tab === 'history' && styles.tabBtnActive]}
-          >
-            <Text style={[styles.tabText, tab === 'history' && styles.tabTextActive]}>
-              History ({historyAlerts.length})
-            </Text>
-          </Pressable>
-        </View>
+            size="md"
+            style={styles.tabChip}
+          />
+        </ButtonGroup>
 
         {loading ? (
           <SkeletonList count={3} />
@@ -165,31 +165,11 @@ const createStyles = (theme: ThemeTokens) =>
       padding: theme.spacing.md,
     },
     tabRow: {
-      flexDirection: 'row',
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: theme.radius.md,
-      padding: 4,
-      gap: 4,
       marginBottom: theme.spacing.md,
     },
-    tabBtn: {
+    tabChip: {
       flex: 1,
-      paddingVertical: 10,
-      alignItems: 'center',
-      borderRadius: theme.radius.sm,
-    },
-    tabBtnActive: {
-      backgroundColor: theme.colors.primarySoft,
-    },
-    tabText: {
-      fontSize: theme.typography.fontSizes.sm,
-      color: theme.colors.textSecondary,
-      fontWeight: theme.typography.fontWeights.semibold,
-    },
-    tabTextActive: {
-      color: theme.colors.primary,
+      borderRadius: theme.radius.md,
     },
     card: {
       marginBottom: theme.spacing.md,

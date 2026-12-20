@@ -75,7 +75,6 @@ export function useNearbyReports(
     }
 
     lastRequestKey.current = requestKey;
-    setReports([]);
     setStatus('loading');
     setErrorMessage(null);
 

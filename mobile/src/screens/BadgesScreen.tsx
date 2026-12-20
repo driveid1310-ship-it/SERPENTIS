@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -8,10 +8,12 @@ import AppCard from '../components/Card/AppCard';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { getMyBadgesRequest } from '../api/users';
+import { getApiErrorMessage } from '../config/axios';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Badges'>;
 
@@ -20,25 +22,28 @@ export default function BadgesScreen({ navigation }: Props) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [badges, setBadges] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadBadges = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getMyBadgesRequest();
+      if (res.success && 'data' in res) {
+        setBadges(res.data.badges);
+      } else {
+        setError('Unable to load your badges.');
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load badges right now.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let isActive = true;
-    getMyBadgesRequest()
-      .then((res) => {
-        if (isActive) {
-          if (res.success && 'data' in res) {
-            setBadges(res.data.badges);
-          }
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (isActive) setLoading(false);
-      });
-    return () => {
-      isActive = false;
-    };
-  }, []);
+    loadBadges();
+  }, [loadBadges]);
 
   return (
     <Screen keyboardAvoiding={false}>
@@ -53,6 +58,12 @@ export default function BadgesScreen({ navigation }: Props) {
       >
         {loading ? (
           <SkeletonList count={4} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load badges"
+            message={error}
+            onRetry={loadBadges}
+          />
         ) : badges.length === 0 ? (
           <EmptyState
             icon="award"

@@ -3,6 +3,7 @@ import {
   Image,
   PermissionsAndroid,
   Platform,
+  ScrollView,
   View,
   Text,
   StyleSheet,
@@ -21,6 +22,8 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup, StickyActionBar } from '../components/Button/ButtonGroup';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { StatusBadge } from '../components/Status/StatusIndicator';
@@ -160,7 +163,9 @@ export default function ReportIssueScreen({
     location,
     status: locationStatus,
     message: locationMessage,
+    canOpenSettings,
     requestLocation,
+    openLocationSettings,
   } = useLocation();
 
   const { status, submittedReport, submit, reset } = useReports();
@@ -335,11 +340,15 @@ export default function ReportIssueScreen({
           setUploadedPhotoUrl(url);
           imageUrls = [url];
         } catch (error) {
-          setPhotoError(
-            error instanceof ReportImageUploadError
-              ? error.message
-              : 'Unable to upload this photo. Please try again.',
-          );
+          if (error instanceof ReportImageUploadError) {
+            setPhotoError(
+              error.isUnavailable
+                ? `${error.message} Tap "Remove photo" to submit your report without a photo.`
+                : error.message,
+            );
+          } else {
+            setPhotoError('Unable to upload this photo. Please try again.');
+          }
           return;
         } finally {
           setIsUploadingPhoto(false);
@@ -350,33 +359,33 @@ export default function ReportIssueScreen({
     const foodSafetyDetails =
       selectedCategory === 'food-safety'
         ? {
-            establishmentName: establishmentName.trim() || undefined,
-            foodItem: foodItem.trim() || undefined,
-            concernType,
-            incidentDate: new Date().toISOString(),
-            officialFiling: {
-              status: 'not_filed' as const,
-            },
-          }
+          establishmentName: establishmentName.trim() || undefined,
+          foodItem: foodItem.trim() || undefined,
+          concernType,
+          incidentDate: new Date().toISOString(),
+          officialFiling: {
+            status: 'not_filed' as const,
+          },
+        }
         : undefined;
 
     const isEnvironmental = ENVIRONMENTAL_CATEGORY_KEYS.has(selectedCategory);
     const parsedNoise = Number(noiseEstimateInput);
     const environmentalDetails = isEnvironmental
       ? {
-          suspectedSource: suspectedSource.trim() || undefined,
-          noiseDecibelsEstimate:
-            selectedCategory === 'noise-pollution' &&
+        suspectedSource: suspectedSource.trim() || undefined,
+        noiseDecibelsEstimate:
+          selectedCategory === 'noise-pollution' &&
             noiseEstimateInput.trim() !== '' &&
             Number.isFinite(parsedNoise)
-              ? parsedNoise
-              : undefined,
-          waterTurbidityNote:
-            selectedCategory === 'water-contamination' && waterNoteInput.trim() !== ''
-              ? waterNoteInput.trim()
-              : undefined,
-          isCitizenEstimate: true,
-        }
+            ? parsedNoise
+            : undefined,
+        waterTurbidityNote:
+          selectedCategory === 'water-contamination' && waterNoteInput.trim() !== ''
+            ? waterNoteInput.trim()
+            : undefined,
+        isCitizenEstimate: true,
+      }
       : undefined;
 
     await submit({
@@ -460,398 +469,395 @@ export default function ReportIssueScreen({
   }
 
   return (
-    <Screen scrollable keyboardAvoiding padded>
+    <Screen scrollable={false} keyboardAvoiding>
       <Header
         title="Report an Issue"
         subtitle={`${selectedCity.name} • Help keep your city safe & clean`}
         onBackPress={handleBackPress}
       />
 
-      {/* Evidence / Photo */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Evidence Photo (Optional)</Text>
-        <AppCard elevation="sm">
-          {selectedPhoto?.uri ? (
-            <View style={styles.selectedPhotoContainer}>
-              <Image
-                source={{ uri: selectedPhoto.uri }}
-                style={styles.photoPreview}
-                resizeMode="cover"
-                accessibilityLabel="Selected report photo"
-              />
-              <Pressable
-                onPress={handleRemovePhotoPress}
-                disabled={isBusy}
-                accessibilityRole="button"
-                accessibilityLabel="Remove selected photo"
-                style={styles.removePhotoButton}
-              >
-                <AppIcon name="trash-2" size="xs" color={theme.colors.error} />
-                <Text style={styles.removePhotoText}>Remove photo</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.photoPlaceholder}>
-              <View style={styles.photoIconCircle}>
-                <AppIcon name="camera" size="lg" color={theme.colors.primary} />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Evidence / Photo */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Evidence Photo (Optional)</Text>
+          <AppCard elevation="sm">
+            {selectedPhoto?.uri ? (
+              <View style={styles.selectedPhotoContainer}>
+                <Image
+                  source={{ uri: selectedPhoto.uri }}
+                  style={styles.photoPreview}
+                  resizeMode="cover"
+                  accessibilityLabel="Selected report photo"
+                />
+                <AppButton
+                  label="Remove photo"
+                  onPress={handleRemovePhotoPress}
+                  variant="destructive"
+                  size="sm"
+                  fullWidth={false}
+                  disabled={isBusy}
+                  accessibilityLabel="Remove selected photo"
+                  leftIcon={<AppIcon name="trash-2" size="xs" color={theme.colors.error} />}
+                  style={styles.removePhotoButton}
+                />
               </View>
-              <Text style={styles.photoPlaceholderText}>
-                Add visual evidence
-              </Text>
-              <Text style={styles.photoPlaceholderSubtext}>
-                Clear photos help authorities verify and resolve issues faster
-              </Text>
-            </View>
-          )}
-          <View style={styles.rowButtons}>
-            <AppButton
-              label="Camera"
-              onPress={handleCameraPress}
-              variant="outline"
-              size="sm"
-              style={styles.rowButton}
-              loading={isPickingPhoto}
-              disabled={isBusy}
-              leftIcon={<AppIcon name="camera" size="xs" color={theme.colors.primary} />}
-            />
-            <AppButton
-              label="Gallery"
-              onPress={handleGalleryPress}
-              variant="secondary"
-              size="sm"
-              style={styles.rowButton}
-              disabled={isBusy}
-              leftIcon={<AppIcon name="image" size="xs" color={theme.colors.text} />}
-            />
-          </View>
-          {isUploadingPhoto ? (
-            <Text style={styles.noticeText}>Uploading photo...</Text>
-          ) : null}
-          {uploadedPhotoUrl ? (
-            <View style={styles.inlineFeedback}>
-              <AppIcon name="check-circle" size="xs" color={theme.colors.success} />
-              <Text style={styles.successText}>Photo uploaded and ready to submit.</Text>
-            </View>
-          ) : null}
-          {photoError ? (
-            <Text style={styles.fieldErrorText}>{photoError}</Text>
-          ) : null}
-        </AppCard>
-      </View>
-
-      {/* Location */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Location</Text>
-        <AppCard elevation="sm">
-          <View style={styles.locationRow}>
-            <View style={styles.locationIconBadge}>
-              <AppIcon name="map-pin" size="sm" color={theme.colors.primary} />
-            </View>
-            <View style={styles.locationTextWrap}>
-              <Text style={styles.locationValue}>
-                {location
-                  ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
-                  : 'No coordinates attached'}
-              </Text>
-              <Text style={styles.locationSub}>
-                {locationStatus === 'checking'
-                  ? 'Acquiring GPS position...'
-                  : location
-                    ? `${selectedCity.name}, ${selectedCity.state}`
-                    : 'Tap below to attach current GPS location'}
-              </Text>
-            </View>
-            {location ? <StatusBadge label="Attached" tone="success" /> : null}
-          </View>
-
-          {locationMessage ? (
-            <Text style={styles.noticeTextConfirm}>{locationMessage}</Text>
-          ) : null}
-          {errors.location ? (
-            <Text style={styles.fieldErrorText}>{errors.location}</Text>
-          ) : null}
-          <AppButton
-            label="Use Current Location"
-            onPress={handleUseCurrentLocationPress}
-            variant="outline"
-            size="sm"
-            loading={locationStatus === 'checking'}
-            leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
-          />
-        </AppCard>
-      </View>
-
-      {/* Issue Category */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Issue Category</Text>
-        <View style={styles.segmentedRow}>
-          <Pressable
-            onPress={() => setCategoryGroup('civic')}
-            style={[
-              styles.segmentedBtn,
-              categoryGroup === 'civic' && styles.segmentedBtnActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentedText,
-                categoryGroup === 'civic' && styles.segmentedTextActive,
-              ]}
-            >
-              Civic Issues
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setCategoryGroup('environmental')}
-            style={[
-              styles.segmentedBtn,
-              categoryGroup === 'environmental' && styles.segmentedBtnActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentedText,
-                categoryGroup === 'environmental' && styles.segmentedTextActive,
-              ]}
-            >
-              Environmental
-            </Text>
-          </Pressable>
+            ) : (
+              <View style={styles.photoPlaceholder}>
+                <View style={styles.photoIconCircle}>
+                  <AppIcon name="camera" size="lg" color={theme.colors.primary} />
+                </View>
+                <Text style={styles.photoPlaceholderText}>
+                  Add visual evidence
+                </Text>
+                <Text style={styles.photoPlaceholderSubtext}>
+                  Clear photos help authorities verify and resolve issues faster
+                </Text>
+              </View>
+            )}
+            <ButtonGroup style={styles.rowButtons}>
+              <AppButton
+                label="Camera"
+                onPress={handleCameraPress}
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                style={styles.rowButton}
+                loading={isPickingPhoto}
+                disabled={isBusy}
+                leftIcon={<AppIcon name="camera" size="xs" color={theme.colors.primary} />}
+              />
+              <AppButton
+                label="Gallery"
+                onPress={handleGalleryPress}
+                variant="secondary"
+                size="md"
+                fullWidth={false}
+                style={styles.rowButton}
+                disabled={isBusy}
+                leftIcon={<AppIcon name="image" size="xs" color={theme.colors.text} />}
+              />
+            </ButtonGroup>
+            {isUploadingPhoto ? (
+              <Text style={styles.noticeText}>Uploading photo...</Text>
+            ) : null}
+            {uploadedPhotoUrl ? (
+              <View style={styles.inlineFeedback}>
+                <AppIcon name="check-circle" size="xs" color={theme.colors.success} />
+                <Text style={styles.successText}>Photo uploaded and ready to submit.</Text>
+              </View>
+            ) : null}
+            {photoError ? (
+              <Text style={styles.fieldErrorText}>{photoError}</Text>
+            ) : null}
+          </AppCard>
         </View>
 
-        {errors.category ? (
-          <Text style={styles.fieldErrorText}>{errors.category}</Text>
+        {/* Location */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Location</Text>
+          <AppCard elevation="sm">
+            <View style={styles.locationRow}>
+              <View style={styles.locationIconBadge}>
+                <AppIcon name="map-pin" size="sm" color={theme.colors.primary} />
+              </View>
+              <View style={styles.locationTextWrap}>
+                <Text style={styles.locationValue}>
+                  {location
+                    ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
+                    : 'No coordinates attached'}
+                </Text>
+                <Text style={styles.locationSub}>
+                  {locationStatus === 'checking'
+                    ? 'Acquiring GPS position...'
+                    : location
+                      ? `${selectedCity.name}, ${selectedCity.state}`
+                      : 'Tap below to attach current GPS location'}
+                </Text>
+              </View>
+              {location ? <StatusBadge label="Attached" tone="success" /> : null}
+            </View>
+
+            {locationMessage ? (
+              <Text style={styles.noticeTextConfirm}>{locationMessage}</Text>
+            ) : null}
+            {errors.location ? (
+              <Text style={styles.fieldErrorText}>{errors.location}</Text>
+            ) : null}
+            <ButtonGroup>
+              <AppButton
+                label="Use Current Location"
+                onPress={handleUseCurrentLocationPress}
+                variant="outline"
+                size="md"
+                fullWidth={!canOpenSettings}
+                loading={locationStatus === 'checking'}
+                loadingLabel="Locating..."
+                leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
+                style={canOpenSettings ? styles.rowButton : undefined}
+              />
+              {canOpenSettings ? (
+                <AppButton
+                  label="Settings"
+                  onPress={openLocationSettings}
+                  variant="secondary"
+                  size="md"
+                  fullWidth={false}
+                  style={styles.settingsBtnCompact}
+                />
+              ) : null}
+            </ButtonGroup>
+          </AppCard>
+        </View>
+
+        {/* Issue Category */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Issue Category</Text>
+          <ButtonGroup style={styles.segmentedRow}>
+            <ChoiceChip
+              label="Civic Issues"
+              selected={categoryGroup === 'civic'}
+              onPress={() => setCategoryGroup('civic')}
+              size="md"
+              style={styles.segmentedChip}
+            />
+            <ChoiceChip
+              label="Environmental"
+              selected={categoryGroup === 'environmental'}
+              onPress={() => setCategoryGroup('environmental')}
+              size="md"
+              style={styles.segmentedChip}
+            />
+          </ButtonGroup>
+
+          {errors.category ? (
+            <Text style={styles.fieldErrorText}>{errors.category}</Text>
+          ) : null}
+
+          <View style={styles.categoryGrid}>
+            {CATEGORY_OPTIONS.filter((c) => c.group === categoryGroup).map((category) => (
+              <View key={category.key} style={styles.categoryItem}>
+                <ChoiceChip
+                  label={category.label}
+                  selected={selectedCategory === category.key}
+                  onPress={() => handleCategoryPress(category.key)}
+                  size="md"
+                  fullWidth
+                  style={styles.gridChipRadius}
+                />
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {selectedCategory && ENVIRONMENTAL_CATEGORY_KEYS.has(selectedCategory) ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Environmental Observation Details</Text>
+            <AppCard elevation="sm">
+              <Text style={styles.noticeText}>
+                Citizen observations are recorded separately from official CPCB/IMD monitoring station measurements.
+              </Text>
+              <AppInput
+                label="Suspected Source (Optional)"
+                placeholder="e.g. Open waste burning, industrial discharge"
+                value={suspectedSource}
+                onChangeText={setSuspectedSource}
+              />
+              {selectedCategory === 'noise-pollution' ? (
+                <AppInput
+                  label="Estimated Noise Level dBA (Optional)"
+                  placeholder="e.g. 85 (citizen estimate)"
+                  value={noiseEstimateInput}
+                  onChangeText={setNoiseEstimateInput}
+                  keyboardType="numeric"
+                />
+              ) : null}
+              {selectedCategory === 'water-contamination' ? (
+                <AppInput
+                  label="Water Appearance / Odor Note (Optional)"
+                  placeholder="e.g. Turbid brown water with chemical odor"
+                  value={waterNoteInput}
+                  onChangeText={setWaterNoteInput}
+                />
+              ) : null}
+            </AppCard>
+          </View>
         ) : null}
 
-        <View style={styles.categoryGrid}>
-          {CATEGORY_OPTIONS.filter((c) => c.group === categoryGroup).map((category) => {
-            const isSelected = selectedCategory === category.key;
-            return (
-              <View key={category.key} style={styles.categoryItem}>
+        {selectedCategory === 'food-safety' ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Food Incident Details</Text>
+            <AppCard elevation="sm">
+              <View style={styles.foodAdvisoryBanner}>
+                <View style={styles.advisoryTitleRow}>
+                  <AppIcon name="alert-triangle" size="xs" color={theme.colors.warning} />
+                  <Text style={styles.foodAdvisoryTitle}>Food Safety & Evidence Advisory</Text>
+                </View>
+                <Text style={styles.foodAdvisoryText}>
+                  SERPENTIS alerts local citizens. To request a formal inspection by statutory food authorities (e.g. FSSAI), use the official channels guide on the report details screen after submission.
+                </Text>
+                <View style={styles.privacyTipRow}>
+                  <AppIcon name="lock" size="xs" color={theme.colors.warning} />
+                  <Text style={styles.foodAdvisoryPrivacyText}>
+                    Blur or crop personal card and phone numbers before uploading receipts.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.fieldSpacing}>
+                <AppInput
+                  label="Food Establishment / Vendor Name (Optional)"
+                  placeholder="e.g. Cafe Spice / Green Grocery"
+                  value={establishmentName}
+                  onChangeText={setEstablishmentName}
+                />
+
+                <AppInput
+                  label="Affected Food Item / Dish (Optional)"
+                  placeholder="e.g. Fresh Milk Carton / Meal"
+                  value={foodItem}
+                  onChangeText={setFoodItem}
+                />
+
+                <Text style={styles.inputSubLabel}>Concern Classification</Text>
+                <View style={styles.categoryGrid}>
+                  {FOOD_CONCERN_OPTIONS.map((concern) => (
+                    <View key={concern.key} style={styles.categoryItem}>
+                      <ChoiceChip
+                        label={concern.label}
+                        selected={concernType === concern.key}
+                        onPress={() => setConcernType(concern.key)}
+                        size="md"
+                        fullWidth
+                        style={styles.gridChipRadius}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </AppCard>
+          </View>
+        ) : null}
+
+        {/* Severity */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Severity</Text>
+          {errors.severity ? (
+            <Text style={styles.fieldErrorText}>{errors.severity}</Text>
+          ) : null}
+          <View style={styles.severityRow}>
+            {SEVERITY_OPTIONS.map((option) => {
+              const isSelected = selectedSeverity === option.key;
+              const activeColor =
+                option.key === 'high'
+                  ? theme.colors.error
+                  : option.key === 'medium'
+                    ? theme.colors.warning
+                    : theme.colors.primary;
+              return (
                 <Pressable
-                  onPress={() => handleCategoryPress(category.key)}
+                  key={option.key}
+                  onPress={() => handleSeverityPress(option.key)}
                   style={[
-                    styles.categoryChip,
-                    isSelected && styles.categoryChipSelected,
+                    styles.severityChip,
+                    isSelected && {
+                      borderColor: activeColor,
+                      backgroundColor: activeColor + '1A',
+                    },
                   ]}
                 >
                   <Text
                     style={[
-                      styles.categoryChipText,
-                      isSelected && styles.categoryChipTextSelected,
+                      styles.severityChipText,
+                      isSelected && { color: activeColor },
                     ]}
-                    numberOfLines={1}
                   >
-                    {category.label}
+                    {option.label}
                   </Text>
                 </Pressable>
-              </View>
-            );
-          })}
-        </View>
-      </View>
-
-      {selectedCategory && ENVIRONMENTAL_CATEGORY_KEYS.has(selectedCategory) ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Environmental Observation Details</Text>
-          <AppCard elevation="sm">
-            <Text style={styles.noticeText}>
-              Citizen observations are recorded separately from official CPCB/IMD monitoring station measurements.
-            </Text>
-            <AppInput
-              label="Suspected Source (Optional)"
-              placeholder="e.g. Open waste burning, industrial discharge"
-              value={suspectedSource}
-              onChangeText={setSuspectedSource}
-            />
-            {selectedCategory === 'noise-pollution' ? (
-              <AppInput
-                label="Estimated Noise Level dBA (Optional)"
-                placeholder="e.g. 85 (citizen estimate)"
-                value={noiseEstimateInput}
-                onChangeText={setNoiseEstimateInput}
-                keyboardType="numeric"
-              />
-            ) : null}
-            {selectedCategory === 'water-contamination' ? (
-              <AppInput
-                label="Water Appearance / Odor Note (Optional)"
-                placeholder="e.g. Turbid brown water with chemical odor"
-                value={waterNoteInput}
-                onChangeText={setWaterNoteInput}
-              />
-            ) : null}
-          </AppCard>
-        </View>
-      ) : null}
-
-      {selectedCategory === 'food-safety' ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Food Incident Details</Text>
-          <AppCard elevation="sm">
-            <View style={styles.foodAdvisoryBanner}>
-              <View style={styles.advisoryTitleRow}>
-                <AppIcon name="alert-triangle" size="xs" color={theme.colors.warning} />
-                <Text style={styles.foodAdvisoryTitle}>Food Safety & Evidence Advisory</Text>
-              </View>
-              <Text style={styles.foodAdvisoryText}>
-                SERPENTIS alerts local citizens. To request a formal inspection by statutory food authorities (e.g. FSSAI), use the official channels guide on the report details screen after submission.
-              </Text>
-              <View style={styles.privacyTipRow}>
-                <AppIcon name="lock" size="xs" color={theme.colors.warning} />
-                <Text style={styles.foodAdvisoryPrivacyText}>
-                  Blur or crop personal card and phone numbers before uploading receipts.
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.fieldSpacing}>
-              <AppInput
-                label="Food Establishment / Vendor Name (Optional)"
-                placeholder="e.g. Cafe Spice / Green Grocery"
-                value={establishmentName}
-                onChangeText={setEstablishmentName}
-              />
-
-              <AppInput
-                label="Affected Food Item / Dish (Optional)"
-                placeholder="e.g. Fresh Milk Carton / Meal"
-                value={foodItem}
-                onChangeText={setFoodItem}
-              />
-
-              <Text style={styles.inputSubLabel}>Concern Classification</Text>
-              <View style={styles.categoryGrid}>
-                {FOOD_CONCERN_OPTIONS.map((concern) => {
-                  const isSelected = concernType === concern.key;
-                  return (
-                    <View key={concern.key} style={styles.categoryItem}>
-                      <Pressable
-                        onPress={() => setConcernType(concern.key)}
-                        style={[
-                          styles.categoryChip,
-                          isSelected && styles.categoryChipSelected,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.categoryChipText,
-                            isSelected && styles.categoryChipTextSelected,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {concern.label}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          </AppCard>
-        </View>
-      ) : null}
-
-      {/* Severity */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Severity</Text>
-        {errors.severity ? (
-          <Text style={styles.fieldErrorText}>{errors.severity}</Text>
-        ) : null}
-        <View style={styles.severityRow}>
-          {SEVERITY_OPTIONS.map((option) => {
-            const isSelected = selectedSeverity === option.key;
-            const activeColor =
-              option.key === 'high'
-                ? theme.colors.error
-                : option.key === 'medium'
-                  ? theme.colors.warning
-                  : theme.colors.primary;
-            return (
-              <Pressable
-                key={option.key}
-                onPress={() => handleSeverityPress(option.key)}
-                style={[
-                  styles.severityChip,
-                  isSelected && {
-                    borderColor: activeColor,
-                    backgroundColor: activeColor + '1A',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.severityChipText,
-                    isSelected && { color: activeColor },
-                  ]}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      {/* Description */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Description</Text>
-        <AppInput
-          placeholder="Describe what happened, exact landmark, and any immediate hazards..."
-          value={description}
-          onChangeText={handleDescriptionChange}
-          multiline
-          numberOfLines={5}
-          errorMessage={errors.description}
-        />
-      </View>
-
-      {/* Anonymous Toggle */}
-      <View style={styles.section}>
-        <Pressable style={styles.anonymousRow} onPress={handleAnonymousToggle}>
-          <View style={styles.anonymousIcon}>
-            <AppIcon name="shield" size="md" color={theme.colors.primary} />
+              );
+            })}
           </View>
-          <View style={styles.anonymousTextContainer}>
-            <Text style={styles.anonymousLabel}>Submit anonymously</Text>
-            <Text style={styles.anonymousDescription}>
-              Your name will not be displayed alongside this public report.
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.toggleTrack,
-              isAnonymous && styles.toggleTrackActive,
-            ]}
+        </View>
+
+        {/* Description */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Description</Text>
+          <AppInput
+            placeholder="Describe what happened, exact landmark, and any immediate hazards..."
+            value={description}
+            onChangeText={handleDescriptionChange}
+            multiline
+            numberOfLines={5}
+            errorMessage={errors.description}
+          />
+        </View>
+
+        {/* Anonymous Toggle */}
+        <View style={[styles.section, styles.lastSection]}>
+          <Pressable
+            style={({ pressed }) => [styles.anonymousRow, pressed && styles.pressed]}
+            onPress={handleAnonymousToggle}
+            accessibilityRole="switch"
+            accessibilityLabel="Submit anonymously"
+            accessibilityState={{ checked: isAnonymous }}
           >
+            <View style={styles.anonymousIcon}>
+              <AppIcon name="shield" size="md" color={theme.colors.primary} />
+            </View>
+            <View style={styles.anonymousTextContainer}>
+              <Text style={styles.anonymousLabel}>Submit anonymously</Text>
+              <Text style={styles.anonymousDescription}>
+                Your name will not be displayed alongside this public report.
+              </Text>
+            </View>
             <View
               style={[
-                styles.toggleThumb,
-                isAnonymous && styles.toggleThumbActive,
+                styles.toggleTrack,
+                isAnonymous && styles.toggleTrackActive,
               ]}
-            />
-          </View>
-        </Pressable>
-      </View>
+            >
+              <View
+                style={[
+                  styles.toggleThumb,
+                  isAnonymous && styles.toggleThumbActive,
+                ]}
+              />
+            </View>
+          </Pressable>
+        </View>
+      </ScrollView>
 
-      <View style={[styles.section, styles.lastSection]}>
+      <StickyActionBar respectBottomInset={false}>
         <AppButton
           label="Submit Report"
           onPress={handleSubmitPress}
           variant="primary"
           size="lg"
           loading={isSubmitting || isUploadingPhoto}
+          loadingLabel={isUploadingPhoto ? 'Uploading Photo...' : 'Submitting Report...'}
           disabled={isBusy}
+          leftIcon={<AppIcon name="send" size="sm" color={theme.colors.onPrimary} />}
         />
-      </View>
+      </StickyActionBar>
     </Screen>
   );
 }
 
 const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
+    scrollContent: {
+      paddingHorizontal: theme.spacing.md,
+      paddingBottom: theme.spacing.xl,
+    },
     section: {
       marginTop: theme.spacing.lg,
+    },
+    pressed: {
+      opacity: 0.85,
     },
     lastSection: {
       marginBottom: theme.spacing.xl,
@@ -923,15 +929,7 @@ const createStyles = (theme: ThemeTokens) =>
     },
     removePhotoButton: {
       alignSelf: 'flex-end',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingTop: theme.spacing.sm,
-    },
-    removePhotoText: {
-      color: theme.colors.error,
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
+      marginTop: theme.spacing.sm,
     },
     photoPlaceholderText: {
       fontSize: theme.typography.fontSizes.md,
@@ -945,11 +943,13 @@ const createStyles = (theme: ThemeTokens) =>
       textAlign: 'center',
     },
     rowButtons: {
-      flexDirection: 'row',
-      gap: theme.spacing.sm,
+      marginTop: 2,
     },
     rowButton: {
       flex: 1,
+    },
+    settingsBtnCompact: {
+      minWidth: 100,
     },
     locationRow: {
       flexDirection: 'row',
@@ -979,31 +979,14 @@ const createStyles = (theme: ThemeTokens) =>
       marginTop: 2,
     },
     segmentedRow: {
-      flexDirection: 'row',
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: theme.radius.md,
-      padding: 4,
-      gap: 4,
       marginBottom: theme.spacing.md,
     },
-    segmentedBtn: {
+    segmentedChip: {
       flex: 1,
-      paddingVertical: 10,
-      borderRadius: theme.radius.sm,
-      alignItems: 'center',
+      borderRadius: theme.radius.md,
     },
-    segmentedBtnActive: {
-      backgroundColor: theme.colors.primarySoft,
-    },
-    segmentedText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.textSecondary,
-    },
-    segmentedTextActive: {
-      color: theme.colors.primary,
+    gridChipRadius: {
+      borderRadius: theme.radius.md,
     },
     categoryGrid: {
       flexDirection: 'row',
@@ -1014,29 +997,6 @@ const createStyles = (theme: ThemeTokens) =>
       width: '50%',
       paddingHorizontal: theme.spacing.xs,
       marginBottom: theme.spacing.sm,
-    },
-    categoryChip: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 12,
-      paddingHorizontal: theme.spacing.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    categoryChipSelected: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    categoryChipText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.medium,
-      color: theme.colors.textSecondary,
-    },
-    categoryChipTextSelected: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.semibold,
     },
     severityRow: {
       flexDirection: 'row',

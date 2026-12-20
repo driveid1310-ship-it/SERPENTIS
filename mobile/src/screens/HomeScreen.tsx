@@ -13,6 +13,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import AppCard from '../components/Card/AppCard';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import { SectionHeader, StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
 import { SkeletonCard } from '../components/Feedback/SkeletonLoader';
@@ -189,25 +190,22 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
         {/* City Climate & Intelligence Overview */}
         <AppCard elevation="md" style={styles.climateCard}>
           <View style={styles.climateTopRow}>
-            <Pressable
+            <ChoiceChip
+              label={`${selectedCity.name}, ${selectedCity.state}`}
               onPress={() => navigation.navigate('CitySelector')}
-              style={({ pressed }) => [
-                styles.citySelectorChip,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Select city"
-            >
-              <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
-              <Text style={styles.citySelectorText} numberOfLines={1}>
-                {selectedCity.name}, {selectedCity.state}
-              </Text>
-              <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
-            </Pressable>
+              leftIcon="map-pin"
+              rightIcon="chevron-down"
+              size="sm"
+              accessibilityLabel={`Select city: ${selectedCity.name}, ${selectedCity.state}`}
+              style={styles.citySelectorChip}
+            />
 
             <Pressable
               onPress={() => navigation.navigate('EnvironmentalAlerts')}
-              hitSlop={6}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="View environmental alerts"
+              style={({ pressed }) => pressed && styles.pressed}
             >
               <StatusBadge
                 label={
@@ -314,8 +312,13 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
             </Text>
             <Pressable
               onPress={() => navigation.navigate('Leaderboard')}
-              style={styles.leaderboardLink}
-              hitSlop={6}
+              style={({ pressed }) => [
+                styles.leaderboardLink,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="View civic leaderboard"
             >
               <Text style={styles.leaderboardLinkText}>Leaderboard</Text>
               <AppIcon name="arrow-right" size="xs" color={theme.colors.primary} />
@@ -452,9 +455,14 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                       </Text>
                     </View>
                     <Pressable
-                      style={[
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Support report, ${report.upvotes.length} upvotes`}
+                      accessibilityState={{ selected: hasUpvoted, disabled: !user }}
+                      style={({ pressed }) => [
                         styles.upvoteButton,
                         hasUpvoted && styles.upvoteButtonActive,
+                        pressed && styles.pressed,
                       ]}
                       disabled={!user}
                       onPress={async (e) => {
@@ -581,22 +589,9 @@ const createStyles = (theme: ThemeTokens) =>
       gap: theme.spacing.sm,
     },
     citySelectorChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: theme.radius.round,
+      flexShrink: 1,
       backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
       borderColor: theme.colors.border,
-      flexShrink: 1,
-    },
-    citySelectorText: {
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.text,
-      flexShrink: 1,
     },
     climateStatsRow: {
       flexDirection: 'row',
@@ -701,7 +696,13 @@ const createStyles = (theme: ThemeTokens) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      paddingVertical: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      minHeight: 36,
+      borderRadius: theme.radius.round,
+      backgroundColor: theme.colors.primarySoft,
+      borderWidth: 1,
+      borderColor: theme.colors.primary + '38',
     },
     leaderboardLinkText: {
       color: theme.colors.primary,
@@ -810,8 +811,9 @@ const createStyles = (theme: ThemeTokens) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      minHeight: 38,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
       borderRadius: theme.radius.round,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,

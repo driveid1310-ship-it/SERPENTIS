@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Linking,
   Pressable,
   StyleSheet,
@@ -36,8 +35,10 @@ import type { MapLayersData } from '../types/environment';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon from '../components/Icon/AppIcon';
 import BottomSheet from '../components/Sheet/BottomSheet';
+import SafeImage from '../components/Media/SafeImage';
 import { StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
 
 type MapScreenProps = CompositeScreenProps<
@@ -80,18 +81,19 @@ function MapPreviewImage({
   uri: string;
   styles: ReturnType<typeof createStyles>;
 }) {
-  const [error, setError] = useState(false);
-
-  if (!uri || typeof uri !== 'string' || uri.trim() === '' || error) {
+  if (!uri || typeof uri !== 'string' || uri.trim() === '') {
     return null;
   }
 
   return (
-    <Image
-      source={{ uri: uri.trim() }}
-      style={styles.previewImage}
+    <SafeImage
+      uri={uri}
+      containerStyle={styles.previewImage}
       resizeMode="cover"
-      onError={() => setError(true)}
+      showRetryOnError
+      compactFallback
+      fallbackLabel="Photo preview unavailable"
+      accessibilityLabel="Report preview photo"
     />
   );
 }
@@ -180,6 +182,14 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
       // keep existing map layers cleanly
     }
   }, [location, selectedCity.slug]);
+
+  useEffect(() => {
+    if (route.params?.targetPlace) {
+      setSelectedReport(null);
+      setSelectedEnvPin(null);
+      setSelectedPlace(route.params.targetPlace);
+    }
+  }, [route.params?.targetPlace]);
 
   useEffect(() => {
     requestLocation();
@@ -357,24 +367,67 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
       />
 
       <View
-        style={[styles.topControls, { top: Math.max(insets.top, 14) }]}
+        style={[styles.topControls, { top: Math.max(insets.top, 12) }]}
         pointerEvents="box-none"
       >
-        <View style={styles.leftButtons}>
-          <IconButton
-            icon="arrow-left"
-            onPress={() => navigation.goBack()}
-            accessibilityLabel="Go back"
-            variant="surface"
-            size="md"
-          />
-          <IconButton
-            icon="navigation"
-            onPress={handleRecenterPress}
-            accessibilityLabel="Center on current location"
-            variant="surface"
-            size="md"
-          />
+        <View style={styles.topHeaderRow} pointerEvents="box-none">
+          <View style={styles.topLeftGroup} pointerEvents="box-none">
+            {navigation.canGoBack() ? (
+              <IconButton
+                icon="arrow-left"
+                onPress={() => navigation.goBack()}
+                accessibilityLabel="Go back"
+                variant="surface"
+                size="sm"
+              />
+            ) : null}
+            <ChoiceChip
+              label={selectedCity.name}
+              onPress={() => navigation.navigate('CitySelector')}
+              leftIcon="map-pin"
+              rightIcon="chevron-down"
+              size="sm"
+              accessibilityLabel={`Selected city: ${selectedCity.name}. Tap to change`}
+              style={styles.cityChip}
+            />
+          </View>
+
+          <View style={styles.topRightGroup} pointerEvents="box-none">
+            <IconButton
+              icon="layers"
+              onPress={() => setLayersModalVisible(true)}
+              accessibilityLabel="Toggle map layers"
+              variant="surface"
+              active={layersModalVisible}
+              size="sm"
+            />
+            <IconButton
+              icon="navigation"
+              onPress={handleRecenterPress}
+              accessibilityLabel="Center on current location"
+              variant="surface"
+              active={Boolean(location)}
+              size="sm"
+            />
+          </View>
+        </View>
+
+        <View style={styles.filterRow} pointerEvents="box-none">
+          {(
+            [
+              { key: null, label: 'All' },
+              { key: 'hospital', label: 'Hospitals' },
+              { key: 'police', label: 'Police' },
+            ] as const
+          ).map((chip) => (
+            <ChoiceChip
+              key={chip.label}
+              label={chip.label}
+              selected={serviceCategory === chip.key}
+              onPress={() => setServiceCategory(chip.key)}
+              size="sm"
+            />
+          ))}
         </View>
 
         <View style={styles.statusContainer} pointerEvents="box-none">
@@ -393,11 +446,23 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
               <Text style={styles.errorText} numberOfLines={2}>
                 {message ?? 'GPS Unavailable'}
               </Text>
-              <Pressable onPress={requestLocation} style={styles.retryButton}>
+              <Pressable
+                onPress={requestLocation}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Retry GPS location"
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
               {canOpenSettings ? (
-                <Pressable onPress={openLocationSettings} style={styles.retryButton}>
+                <Pressable
+                  onPress={openLocationSettings}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open device settings"
+                  style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                >
                   <Text style={styles.retryText}>Settings</Text>
                 </Pressable>
               ) : null}
@@ -410,62 +475,17 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
               <Text style={styles.errorText} numberOfLines={2}>
                 {nearbyError ?? servicesError ?? 'Failed to load nearby data'}
               </Text>
-              <Pressable onPress={handleRetryNearbyPress} style={styles.retryButton}>
+              <Pressable
+                onPress={handleRetryNearbyPress}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Retry nearby search"
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
             </View>
           ) : null}
-
-          <View style={styles.filterRow}>
-            <Pressable
-              onPress={() => setLayersModalVisible(true)}
-              style={[styles.statusPill, styles.layersButton]}
-            >
-              <AppIcon name="layers" size="xs" color={theme.colors.primary} />
-              <Text style={[styles.statusText, styles.layersButtonText]}>
-                Layers
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => navigation.navigate('CitySelector')}
-              style={styles.statusPill}
-            >
-              <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
-              <Text style={styles.statusText}>{selectedCity.name}</Text>
-              <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
-            </Pressable>
-          </View>
-
-          <View style={styles.filterRow}>
-            {(
-              [
-                { key: null, label: 'All' },
-                { key: 'hospital', label: 'Hospitals' },
-                { key: 'police', label: 'Police' },
-              ] as const
-            ).map((chip) => {
-              const active = serviceCategory === chip.key;
-              return (
-                <Pressable
-                  key={chip.label}
-                  onPress={() => setServiceCategory(chip.key)}
-                  style={[
-                    styles.statusPill,
-                    active && styles.activeFilterPill,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusText,
-                      active && styles.activeFilterText,
-                    ]}
-                  >
-                    {chip.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
         </View>
       </View>
 
@@ -631,25 +651,41 @@ const createStyles = (theme: ThemeTokens) =>
       position: 'absolute',
       left: theme.spacing.md,
       right: theme.spacing.md,
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
+      gap: 8,
       zIndex: 10,
     },
-    leftButtons: {
+    topHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       gap: 8,
     },
-    statusContainer: {
+    topLeftGroup: {
       flex: 1,
-      alignItems: 'flex-end',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    topRightGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    cityChip: {
+      flexShrink: 1,
+      ...theme.shadows.sm,
+    },
+    statusContainer: {
+      alignItems: 'flex-start',
       gap: 6,
-      marginLeft: theme.spacing.sm,
     },
     filterRow: {
       flexDirection: 'row',
       gap: 6,
       flexWrap: 'wrap',
-      justifyContent: 'flex-end',
+    },
+    pressed: {
+      opacity: 0.72,
     },
     statusPill: {
       flexDirection: 'row',
@@ -662,21 +698,6 @@ const createStyles = (theme: ThemeTokens) =>
       borderColor: theme.colors.border,
       gap: 5,
       ...theme.shadows.sm,
-    },
-    layersButton: {
-      borderColor: theme.colors.primary + '66',
-    },
-    layersButtonText: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.bold,
-    },
-    activeFilterPill: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    activeFilterText: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.bold,
     },
     statusPillError: {
       flexDirection: 'row',
@@ -697,7 +718,8 @@ const createStyles = (theme: ThemeTokens) =>
     errorText: {
       fontSize: 12,
       color: theme.colors.error,
-      maxWidth: 150,
+      flexShrink: 1,
+      maxWidth: 220,
     },
     retryButton: {
       marginLeft: 2,

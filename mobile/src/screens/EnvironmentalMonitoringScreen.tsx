@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import { StatusBadge } from '../components/Status/StatusIndicator';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import ErrorState from '../components/Feedback/ErrorState';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { useLocation } from '../hooks/useLocation';
+import { getApiErrorMessage } from '../config/axios';
 import {
   getMonitoringOverviewRequest,
   submitEnvironmentalReadingRequest,
@@ -25,43 +29,82 @@ export default function EnvironmentalMonitoringScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity } = useCity();
-  const { location } = useLocation();
+  const {
+    location,
+    status: locationStatus,
+    message: locationMessage,
+    canOpenSettings,
+    requestLocation,
+    openLocationSettings,
+  } = useLocation();
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [metric, setMetric] = useState<'noise-db' | 'water-ph' | 'water-tds'>('noise-db');
   const [valueInput, setValueInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await getMonitoringOverviewRequest({ slug: selectedCity.slug });
+      const res = await getMonitoringOverviewRequest({
+        slug: selectedCity.slug,
+        ...(location
+          ? { lat: location.coordinates[1], lon: location.coordinates[0] }
+          : {}),
+      });
       if (res.success && 'data' in res) {
         setData(res.data);
+      } else {
+        setLoadError('Unable to load environmental monitoring overview.');
       }
-    } catch {
-      // handled in UI
+    } catch (error) {
+      setLoadError(
+        getApiErrorMessage(
+          error,
+          'Could not load environmental monitoring overview.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
-  }, [selectedCity.slug]);
+  }, [location, selectedCity.slug]);
+
+  useEffect(() => {
+    requestLocation();
+  }, [requestLocation]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   const handleSubmitReading = async () => {
+    setSubmitError(null);
     const val = Number(valueInput);
     if (!Number.isFinite(val)) {
-      Alert.alert('Invalid Value', 'Please enter a valid numeric reading.');
+      const msg = 'Please enter a valid numeric reading.';
+      setSubmitError(msg);
+      Alert.alert('Invalid Value', msg);
       return;
     }
+
+    if (!location) {
+      const msg =
+        locationMessage ||
+        `Device GPS location is required to submit a field reading. City-center coordinates (${selectedCity.name}) will not be submitted as your position.`;
+      setSubmitError(msg);
+      Alert.alert('GPS Location Required', msg);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const lat = location?.coordinates[1] ?? selectedCity.latitude;
-      const lon = location?.coordinates[0] ?? selectedCity.longitude;
+      const lat = location.coordinates[1];
+      const lon = location.coordinates[0];
       const res = await submitEnvironmentalReadingRequest({
         metricName: metric,
         numericValue: val,
@@ -76,8 +119,10 @@ export default function EnvironmentalMonitoringScreen({ navigation }: Props) {
         setNotesInput('');
         loadData();
       }
-    } catch (err: any) {
-      Alert.alert('Unable to Record', err?.response?.data?.message || 'Sign in and try again.');
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Sign in and try again.');
+      setSubmitError(msg);
+      Alert.alert('Unable to Record', msg);
     } finally {
       setSubmitting(false);
     }
@@ -181,9 +226,75 @@ export default function EnvironmentalMonitoringScreen({ navigation }: Props) {
             </AppCard>
 
             <AppCard style={styles.card}>
+              <View style={styles.gpsHeaderRow}>
+                <View style={styles.cardTitleRowCompact}>
+                  <View style={[styles.iconBox, { backgroundColor: theme.colors.primarySoft }]}>
+                    <AppIcon name="map-pin" size="sm" color={theme.colors.primary} />
+                  </View>
+                  <View style={styles.gpsTextWrap}>
+                    <Text style={styles.cardTitle}>Device GPS Location</Text>
+                    <Text style={styles.gpsCoordText}>
+                      {location
+                        ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
+                        : locationStatus === 'checking'
+                          ? 'Checking device GPS...'
+                          : 'No verified GPS coordinates'}
+                    </Text>
+                  </View>
+                </View>
+                <StatusBadge
+                  label={
+                    location
+                      ? 'GPS Ready'
+                      : locationStatus === 'checking'
+                        ? 'Locating'
+                        : 'GPS Needed'
+                  }
+                  tone={
+                    location
+                      ? 'success'
+                      : locationStatus === 'checking'
+                        ? 'info'
+                        : 'warning'
+                  }
+                />
+              </View>
+              <Text style={styles.mutedText}>
+                {locationMessage
+                  ? locationMessage
+                  : location
+                    ? `Readings are tagged to your live device GPS near ${selectedCity.name}.`
+                    : `Tap Retry Location to acquire GPS. City-center coordinates for ${selectedCity.name} are never submitted silently as exact device position.`}
+              </Text>
+              <ButtonGroup>
+                <AppButton
+                  label={location ? 'Refresh GPS' : 'Use Current Location'}
+                  loadingLabel="Locating..."
+                  onPress={requestLocation}
+                  variant="outline"
+                  size="sm"
+                  loading={locationStatus === 'checking'}
+                  fullWidth={!canOpenSettings}
+                  leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
+                  style={canOpenSettings ? styles.gpsActionBtn : undefined}
+                />
+                {canOpenSettings ? (
+                  <AppButton
+                    label="Settings"
+                    onPress={openLocationSettings}
+                    variant="secondary"
+                    size="sm"
+                    fullWidth={false}
+                    style={styles.gpsSettingsBtn}
+                  />
+                ) : null}
+              </ButtonGroup>
+            </AppCard>
+
+            <AppCard style={styles.card}>
               <Text style={styles.cardTitle}>Log Citizen Observation (Uncalibrated)</Text>
               <Text style={styles.mutedText}>
-                Contribute field estimates for community awareness.
+                Contribute field estimates pinned to your verified device GPS coordinates.
               </Text>
               <View style={styles.pillRow}>
                 {(
@@ -193,20 +304,13 @@ export default function EnvironmentalMonitoringScreen({ navigation }: Props) {
                     { key: 'water-tds', label: 'Water TDS (ppm)' },
                   ] as const
                 ).map((m) => (
-                  <Pressable
+                  <ChoiceChip
                     key={m.key}
+                    label={m.label}
+                    selected={metric === m.key}
                     onPress={() => setMetric(m.key)}
-                    style={[styles.pill, metric === m.key && styles.pillActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        metric === m.key && styles.pillTextActive,
-                      ]}
-                    >
-                      {m.label}
-                    </Text>
-                  </Pressable>
+                    size="sm"
+                  />
                 ))}
               </View>
               <AppInput
@@ -228,16 +332,24 @@ export default function EnvironmentalMonitoringScreen({ navigation }: Props) {
                 value={notesInput}
                 onChangeText={setNotesInput}
               />
+              {submitError ? (
+                <Text style={styles.submitErrorText}>{submitError}</Text>
+              ) : null}
               <AppButton
                 label="Submit Citizen Observation"
+                loadingLabel="Submitting Reading..."
                 onPress={handleSubmitReading}
                 loading={submitting}
+                disabled={submitting || !valueInput.trim()}
+                size="md"
               />
             </AppCard>
           </>
         ) : (
           <ErrorState
-            message="Could not load environmental monitoring overview."
+            message={
+              loadError ?? 'Could not load environmental monitoring overview.'
+            }
             onRetry={loadData}
           />
         )}
@@ -330,25 +442,37 @@ const createStyles = (theme: ThemeTokens) =>
       marginBottom: theme.spacing.md,
       flexWrap: 'wrap',
     },
-    pill: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surfaceMuted,
+    gpsHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: theme.spacing.sm,
+      marginBottom: theme.spacing.xs,
     },
-    pillActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
+    cardTitleRowCompact: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      flex: 1,
     },
-    pillText: {
+    gpsTextWrap: {
+      flex: 1,
+    },
+    gpsCoordText: {
       fontSize: theme.typography.fontSizes.xs,
       color: theme.colors.textSecondary,
-      fontWeight: theme.typography.fontWeights.medium,
+      marginTop: 2,
     },
-    pillTextActive: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.bold,
+    gpsActionBtn: {
+      flex: 1,
+    },
+    gpsSettingsBtn: {
+      minWidth: 96,
+    },
+    submitErrorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.error,
+      marginBottom: theme.spacing.sm,
+      lineHeight: 18,
     },
   });

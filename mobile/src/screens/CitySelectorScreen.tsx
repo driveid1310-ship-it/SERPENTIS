@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -80,21 +81,21 @@ export default function CitySelectorScreen({ navigation }: Props) {
 
         <View style={styles.tabsRow}>
           {(['all', 'pilot', 'state', 'national'] as const).map((s) => (
-            <Pressable
+            <ChoiceChip
               key={s}
-              onPress={() => setStage(s)}
-              style={[styles.tabPill, stage === s && styles.tabPillActive]}
-            >
-              <Text style={[styles.tabText, stage === s && styles.tabTextActive]}>
-                {s === 'all'
+              label={
+                s === 'all'
                   ? 'All India'
                   : s === 'pilot'
                     ? 'Badlapur Pilot'
                     : s === 'state'
                       ? 'Maharashtra'
-                      : 'Pan-India'}
-              </Text>
-            </Pressable>
+                      : 'Pan-India'
+              }
+              selected={stage === s}
+              onPress={() => setStage(s)}
+              size="sm"
+            />
           ))}
         </View>
 
@@ -157,27 +158,6 @@ const createStyles = (theme: ThemeTokens) =>
       gap: 6,
       marginBottom: theme.spacing.md,
       flexWrap: 'wrap',
-    },
-    tabPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    tabPillActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    tabText: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.textSecondary,
-      fontWeight: theme.typography.fontWeights.medium,
-    },
-    tabTextActive: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.bold,
     },
     listWrap: {
       gap: theme.spacing.sm,

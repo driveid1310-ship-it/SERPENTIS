@@ -4,6 +4,8 @@
 
 export { default as AppButton } from './Button/AppButton';
 export { default as IconButton } from './Button/IconButton';
+export { ButtonGroup, StickyActionBar } from './Button/ButtonGroup';
+export { default as ChoiceChip } from './Button/ChoiceChip';
 export { default as AppCard } from './Card/AppCard';
 export { default as AppInput } from './Input/AppInput';
 export { default as AppIcon } from './Icon/AppIcon';
@@ -24,3 +26,4 @@ export { default as ErrorState } from './Feedback/ErrorState';
 export { SkeletonBox, SkeletonCard, SkeletonList } from './Feedback/SkeletonLoader';
 export { StatusBadge, StatusDot, SectionHeader } from './Status/StatusIndicator';
 export { default as CustomTabBar } from './Navigation/CustomTabBar';
+export { default as SafeImage } from './Media/SafeImage';

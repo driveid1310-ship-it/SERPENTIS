@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Alert } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -8,6 +8,7 @@ import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
 import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import ConfirmDialog from '../components/Dialog/ConfirmDialog';
+import SafeImage from '../components/Media/SafeImage';
 import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
@@ -106,7 +107,6 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { user, logout } = useAuth();
-  const [avatarError, setAvatarError] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -145,15 +145,13 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
       <View style={styles.contentWrap}>
         <AppCard elevation="md" style={styles.identityCard}>
           <View style={styles.avatarCircle}>
-            {user?.profilePicture && !avatarError ? (
-              <Image
-                source={{ uri: user.profilePicture }}
-                style={styles.avatarImage}
-                onError={() => setAvatarError(true)}
-              />
-            ) : (
-              <Text style={styles.avatarInitial}>{initial}</Text>
-            )}
+            <SafeImage
+              uri={user?.profilePicture}
+              containerStyle={styles.avatarImage}
+              showLoading={false}
+              accessibilityLabel={`${fullName} profile photo`}
+              fallback={<Text style={styles.avatarInitial}>{initial}</Text>}
+            />
           </View>
           <Text style={styles.name}>{fullName}</Text>
           <Text style={styles.email}>{email}</Text>
@@ -258,10 +256,10 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
         <AppButton
           label="Log Out"
           onPress={() => setLogoutDialogOpen(true)}
-          variant="outline"
+          variant="destructive"
+          size="md"
           leftIcon={<AppIcon name="log-out" size="sm" color={theme.colors.error} />}
           style={styles.logoutButton}
-          textStyle={styles.logoutButtonText}
         />
       </View>
 
@@ -395,9 +393,5 @@ const createStyles = (theme: ThemeTokens) =>
     },
     logoutButton: {
       marginTop: theme.spacing.lg,
-      borderColor: theme.colors.error,
-    },
-    logoutButtonText: {
-      color: theme.colors.error,
     },
   });

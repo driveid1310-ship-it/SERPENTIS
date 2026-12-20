@@ -31,7 +31,7 @@ export default function Header({
             onPress={onBackPress}
             accessibilityLabel="Go back"
             variant="surface"
-            size="sm"
+            size="md"
           />
         </View>
       ) : align === 'center' ? (
@@ -80,15 +80,15 @@ const createStyles = (theme: ThemeTokens) =>
       minHeight: 60,
     },
     leftAction: {
-      minWidth: 42,
+      minWidth: 44,
       alignItems: 'flex-start',
       justifyContent: 'center',
     },
     leftSpacer: {
-      minWidth: 42,
+      minWidth: 44,
     },
     rightAction: {
-      minWidth: 42,
+      minWidth: 44,
       alignItems: 'flex-end',
       justifyContent: 'center',
     },

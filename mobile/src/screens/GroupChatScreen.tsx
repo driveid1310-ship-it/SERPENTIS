@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Header from '../components/Header/Header';
+import IconButton from '../components/Button/IconButton';
 import AppIcon from '../components/Icon/AppIcon';
 import EmptyState from '../components/Feedback/EmptyState';
 import { useTheme } from '../context/ThemeContext';
@@ -267,19 +268,14 @@ export default function GroupChatScreen({ navigation, route }: Props) {
             multiline
             maxLength={1000}
           />
-          <Pressable
+          <IconButton
+            icon="send"
             onPress={handleSend}
-            style={({ pressed }) => [
-              styles.sendBtn,
-              pressed && styles.pressed,
-              !text.trim() && styles.sendBtnDisabled,
-            ]}
+            variant="primary"
+            size="md"
             disabled={!text.trim()}
-            accessibilityRole="button"
             accessibilityLabel="Send Message"
-          >
-            <AppIcon name="send" size="sm" color={theme.colors.onPrimary} />
-          </Pressable>
+          />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -370,21 +366,6 @@ const createStyles = (theme: ThemeTokens) =>
       minHeight: 44,
       maxHeight: 120,
       fontSize: theme.typography.fontSizes.md,
-    },
-    sendBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: theme.colors.primary,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
-    },
-    sendBtnDisabled: {
-      opacity: 0.4,
-    },
-    pressed: {
-      opacity: 0.75,
     },
     sharedReportCard: {
       marginTop: theme.spacing.sm,

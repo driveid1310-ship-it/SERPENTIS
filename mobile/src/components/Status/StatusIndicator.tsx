@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import type { ThemeTokens } from '../../theme/themes';
 import AppIcon, { type AppIconName } from '../Icon/AppIcon';
@@ -167,9 +167,19 @@ export function SectionHeader({
         {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
       </View>
       {actionLabel && onActionPress ? (
-        <Text onPress={onActionPress} style={styles.sectionAction}>
-          {actionLabel}
-        </Text>
+        <Pressable
+          onPress={onActionPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          style={({ pressed }) => [
+            styles.sectionActionBtn,
+            pressed && styles.sectionActionPressed,
+          ]}
+        >
+          <Text style={styles.sectionAction}>{actionLabel}</Text>
+          <AppIcon name="chevron-right" size="xs" color={theme.colors.primary} />
+        </Pressable>
       ) : null}
     </View>
   );
@@ -241,6 +251,17 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: theme.typography.fontSizes.xs,
       color: theme.colors.textSecondary,
       marginTop: 2,
+    },
+    sectionActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: theme.radius.sm,
+    },
+    sectionActionPressed: {
+      backgroundColor: theme.colors.primarySoft,
     },
     sectionAction: {
       fontSize: theme.typography.fontSizes.sm,

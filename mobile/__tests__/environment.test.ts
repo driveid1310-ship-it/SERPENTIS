@@ -92,11 +92,19 @@ describe('SERPENTIS Mobile Environmental Configuration & Types', () => {
     expect(custom.API_BASE_URL).toBe('http://192.168.0.104:5000/api');
     expect(custom.BUILD_TARGET).toBe('custom_dev');
 
-    const defaultRemote = resolveEnvironmentConfig({ isDev: true });
-    expect(defaultRemote.API_BASE_URL).toBe(DEFAULT_PRODUCTION_API_URL);
-    expect(defaultRemote.API_BASE_URL).toBe('https://serpentis-api.onrender.com/api');
-    expect(defaultRemote.BUILD_TARGET).toBe('remote');
-    expect(defaultRemote.CONFIG_ERROR).toBeNull();
+    const defaultDev = resolveEnvironmentConfig({ isDev: true });
+    expect(defaultDev.API_BASE_URL).toBe('http://10.0.2.2:5000/api');
+    expect(defaultDev.BUILD_TARGET).toBe('emulator');
+    expect(defaultDev.CONFIG_ERROR).toBeNull();
+
+    const explicitRemote = resolveEnvironmentConfig({
+      isDev: true,
+      devTarget: 'remote',
+    });
+    expect(explicitRemote.API_BASE_URL).toBe(DEFAULT_PRODUCTION_API_URL);
+    expect(explicitRemote.API_BASE_URL).toBe('https://serpentis-api.onrender.com/api');
+    expect(explicitRemote.BUILD_TARGET).toBe('remote');
+    expect(explicitRemote.CONFIG_ERROR).toBeNull();
 
     const prodRender = resolveEnvironmentConfig({
       isDev: false,

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../context/ThemeContext';
@@ -9,6 +9,7 @@ import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthField from '../components/AuthField/AuthField';
 import AuthButton from '../components/AuthButton/AuthButton';
+import AppButton from '../components/Button/AppButton';
 import AppIcon from '../components/Icon/AppIcon';
 import {
   AuthServiceError,
@@ -90,16 +91,19 @@ export default function ForgotPasswordScreen({
           label="Send Verification Code"
           onPress={handleSubmitPress}
           loading={isSubmitting}
+          loadingLabel="Sending Code..."
           style={styles.submitButton}
         />
 
-        <Pressable
-          onPress={isSubmitting ? undefined : handleBackPress}
+        <AppButton
+          label="Back to Sign In"
+          onPress={handleBackPress}
+          variant="tertiary"
+          size="sm"
+          fullWidth={false}
+          disabled={isSubmitting}
           style={styles.backLinkBtn}
-          hitSlop={8}
-        >
-          <Text style={styles.backLinkText}>Back to Sign In</Text>
-        </Pressable>
+        />
       </AppCard>
     </Screen>
   );
@@ -116,15 +120,9 @@ const createStyles = (theme: ThemeTokens) =>
     },
     submitButton: {
       marginTop: theme.spacing.xs,
-      marginBottom: theme.spacing.md,
+      marginBottom: theme.spacing.sm,
     },
     backLinkBtn: {
       alignSelf: 'center',
-      paddingVertical: theme.spacing.xs,
-    },
-    backLinkText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.primary,
     },
   });

@@ -56,7 +56,7 @@ export default function ConfirmDialog({
               label={cancelLabel}
               onPress={onCancel}
               variant="secondary"
-              size="sm"
+              size="md"
               fullWidth={false}
               disabled={loading}
               style={styles.actionBtn}
@@ -65,7 +65,7 @@ export default function ConfirmDialog({
               label={confirmLabel}
               onPress={onConfirm}
               variant={destructive ? 'danger' : 'primary'}
-              size="sm"
+              size="md"
               fullWidth={false}
               loading={loading}
               style={styles.actionBtn}

@@ -17,6 +17,12 @@ export interface EnvConfig {
  * Override at build time via Gradle property or environment variable:
  *   -PSERPENTIS_API_URL=https://<host>/api or SERPENTIS_API_BASE_URL
  *
+ * Development builds (`__DEV__ === true`):
+ * - Default to explicit local Android emulator host (`http://10.0.2.2:5000/api`)
+ *   so debug builds do not silently hit hibernated/rate-limited remote Render infra.
+ * - Opt into remote Render in dev explicitly with `devTarget: 'remote'` or
+ *   `-PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api`.
+ *
  * Production builds (`__DEV__ === false`):
  * - Require a valid HTTPS URL (never falls back to localhost, 10.0.2.2, or LAN IPs).
  */
@@ -25,7 +31,7 @@ type DevTarget = 'remote' | 'emulator' | 'physical_device';
 
 export const DEFAULT_PRODUCTION_API_URL = 'https://serpentis-api.onrender.com/api';
 
-const DEV_TARGET: DevTarget = 'remote';
+const DEV_TARGET: DevTarget = 'emulator';
 const DEV_LAN_HOST = 'YOUR_LOCAL_LAN_IP';
 
 const DEFAULT_EMULATOR_API_URL = 'http://10.0.2.2:5000/api';
@@ -176,6 +182,7 @@ const currentEnv: EnvConfig = resolveEnvironmentConfig({
 });
 
 export const API_BASE_URL = currentEnv.API_BASE_URL;
+export const BUILD_TARGET = currentEnv.BUILD_TARGET;
 export const SOCKET_URL = getSocketUrl(currentEnv.API_BASE_URL);
 export const ENV_CONFIG_ERROR = currentEnv.CONFIG_ERROR;
 export const IS_PRODUCTION_BUILD = currentEnv.IS_PRODUCTION;

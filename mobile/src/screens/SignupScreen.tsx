@@ -144,6 +144,7 @@ export default function SignupScreen({ navigation }: SignupScreenProps) {
           label="Create Account"
           onPress={handleCreateAccountPress}
           loading={isSubmitting}
+          loadingLabel="Creating Account..."
           style={styles.createAccountButton}
         />
 
@@ -152,8 +153,14 @@ export default function SignupScreen({ navigation }: SignupScreenProps) {
           <Pressable
             onPress={isSubmitting ? undefined : handleLoginLinkPress}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Sign In"
+            style={({ pressed }) => [
+              styles.loginLinkBtn,
+              pressed && styles.loginLinkPressed,
+            ]}
           >
-            <Text style={styles.loginLinkText}> Sign In</Text>
+            <Text style={styles.loginLinkText}>Sign In</Text>
           </Pressable>
         </View>
       </AppCard>
@@ -200,6 +207,15 @@ const createStyles = (theme: ThemeTokens) =>
     footerText: {
       fontSize: theme.typography.fontSizes.sm,
       color: theme.colors.textSecondary,
+    },
+    loginLinkBtn: {
+      marginLeft: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: theme.radius.sm,
+    },
+    loginLinkPressed: {
+      backgroundColor: theme.colors.primarySoft,
     },
     loginLinkText: {
       fontSize: theme.typography.fontSizes.sm,

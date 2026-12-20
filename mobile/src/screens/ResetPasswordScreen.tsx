@@ -114,6 +114,7 @@ export default function ResetPasswordScreen({
           label="Reset Password"
           onPress={handleResetPress}
           loading={isSubmitting}
+          loadingLabel="Updating Password..."
           style={styles.resetButton}
         />
       </AppCard>

@@ -119,9 +119,10 @@ export default function NotificationsScreen({
           <AppButton
             label="Allow Notifications"
             onPress={handleEnableNotificationsPress}
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             fullWidth={false}
+            leftIcon={<AppIcon name="bell" size="xs" color={theme.colors.primary} />}
           />
         </AppCard>
       ) : null}

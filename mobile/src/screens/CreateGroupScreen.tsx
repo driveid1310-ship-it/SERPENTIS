@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -7,6 +7,7 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
@@ -83,20 +84,15 @@ export default function CreateGroupScreen({ navigation }: Props) {
 
         <Text style={styles.chipLabel}>Category</Text>
         <View style={styles.chipsRow}>
-          {PRESET_CATEGORIES.map((cat) => {
-            const active = category === cat;
-            return (
-              <Pressable
-                key={cat}
-                onPress={() => setCategory(cat)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {cat}
-                </Text>
-              </Pressable>
-            );
-          })}
+          {PRESET_CATEGORIES.map((cat) => (
+            <ChoiceChip
+              key={cat}
+              label={cat}
+              selected={category === cat}
+              onPress={() => setCategory(cat)}
+              size="sm"
+            />
+          ))}
         </View>
 
         <AppInput
@@ -117,9 +113,11 @@ export default function CreateGroupScreen({ navigation }: Props) {
 
         <AppButton
           label="Create Community Group"
+          loadingLabel="Creating Group..."
           onPress={handleCreate}
           loading={loading}
           disabled={loading || !name.trim() || !description.trim()}
+          size="md"
         />
       </AppCard>
     </Screen>
@@ -143,26 +141,5 @@ const createStyles = (theme: ThemeTokens) =>
       flexWrap: 'wrap',
       gap: 8,
       marginBottom: theme.spacing.md,
-    },
-    chip: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    chipActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    chipText: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.textSecondary,
-      fontWeight: theme.typography.fontWeights.medium,
-    },
-    chipTextActive: {
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.bold,
     },
   });
