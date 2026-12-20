@@ -1,3 +1,5 @@
+> **[HISTORICAL SNAPSHOT NOTICE — SUPERSEDED DECEMBER 19, 2026]:** This November 2026 historical document contains inaccurate architecture counts from an earlier snapshot (such as `React Native 0.72.6`, `Redux Toolkit`, `Leaflet / WebView`, and `16 Production Screens`). SERPENTIS actually runs **React Native `0.86.0`**, React Context/Hooks, `@maplibre/maplibre-react-native` `11.4.1`, and `37` screen files (`21` Mongoose models, `11` route modules). See [FINAL_PROJECT_AUDIT.md](../FINAL_PROJECT_AUDIT.md) for the verified post-repair audit.
+
 # SERPENTIS — Pre-Merge Readiness and Contribution Audit Report
 
 **Document Version:** 1.0.0  

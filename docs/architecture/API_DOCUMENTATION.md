@@ -6,6 +6,10 @@ All existing endpoints under `/api/auth`, `/api/admin`, `/api/reports`, `/api/co
 ## 1. Health Endpoint
 - **GET `/health`**: Returns service status, MongoDB connection state, configured provider status (no secrets), and environmental cache stats.
 
+## 1A. Cross-Cutting Rate Limiting & Proxy Trust
+- Express configures `app.set('trust proxy', parseTrustProxySetting(process.env.TRUST_PROXY))` (`false` by default to prevent `X-Forwarded-For` spoofing; `1` on Render).
+- Resource-specific sliding-window rate limiters guard `/api/auth`, `/api/reports` (read + write), `/api/groups` (read + write), `/api/places` (read + write), `/api/public-services`, `/api/comments` (read + write), `/api/users` (read + write), `/api/sos`, `/api/notifications`, `/api/admin`, and `/api/environment`.
+
 ## 2. Environmental Intelligence Endpoints (`/api/environment`)
 Rate limit: 60 req/min (`ai`: 20 req/min). Location query params supported across GET routes: `?slug=badlapur-maharashtra` OR `?city=Badlapur` OR `?lat=19.1668&lon=73.2355`.
 

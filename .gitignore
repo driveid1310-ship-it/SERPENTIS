@@ -178,3 +178,6 @@ report_source_code/
 /generate_doc.py
 /orchestrator.py
 /update_index.py
+
+# Root task-runner workspace has no dependencies; lockfiles live in server/ and mobile/
+/package-lock.json
