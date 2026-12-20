@@ -6,7 +6,10 @@ import MonitoringStation from '../models/MonitoringStation.js';
 import Place from '../models/Place.js';
 import PublicService from '../models/PublicService.js';
 import Report from '../models/Report.js';
-import { cityIntelligenceAIService } from '../services/ai/CityIntelligenceAIService.js';
+import {
+  cityIntelligenceAIService,
+  validateVisionImageUrl,
+} from '../services/ai/CityIntelligenceAIService.js';
 import { airQualityService } from '../services/air-quality/AirQualityService.js';
 import { climateAnalyticsService } from '../services/analytics/ClimateAnalyticsService.js';
 import { environmentalAlertService } from '../services/environmental/EnvironmentalAlertService.js';
@@ -537,6 +540,16 @@ export async function analyzeEnvironmentalImage(
 
     if (!imageUrl) {
       res.status(400).json({ success: false, message: 'imageUrl is required.' });
+      return;
+    }
+
+    try {
+      validateVisionImageUrl(imageUrl);
+    } catch (error: unknown) {
+      res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Invalid imageUrl.',
+      });
       return;
     }
 

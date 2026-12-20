@@ -1,6 +1,10 @@
 import type { Request, Response } from "express";
 import streamifier from "streamifier";
-import { getCloudinary } from "../config/cloudinary.js";
+import {
+  CloudinaryConfigurationError,
+  getCloudinary,
+  isCloudinaryConfigured,
+} from "../config/cloudinary.js";
 
 const IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -84,6 +88,16 @@ export async function uploadReportImage(
     return;
   }
 
+  if (!isCloudinaryConfigured()) {
+    res.status(503).json({
+      success: false,
+      code: "IMAGE_UPLOAD_UNCONFIGURED",
+      message:
+        "Image upload is unavailable because Cloudinary storage is not configured on the server.",
+    });
+    return;
+  }
+
   try {
     const url = await uploadToCloudinary(file.buffer);
     res.status(201).json({
@@ -91,6 +105,14 @@ export async function uploadReportImage(
       data: { url },
     });
   } catch (error: unknown) {
+    if (error instanceof CloudinaryConfigurationError) {
+      res.status(503).json({
+        success: false,
+        code: "IMAGE_UPLOAD_UNCONFIGURED",
+        message: error.message,
+      });
+      return;
+    }
     const errorDetails =
       typeof error === "object" && error !== null
         ? (error as Record<string, unknown>)
