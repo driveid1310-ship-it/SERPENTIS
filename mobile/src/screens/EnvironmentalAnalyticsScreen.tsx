@@ -12,6 +12,7 @@ import { SectionHeader } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import { getAnalyticsRequest } from '../api/environment';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EnvironmentalAnalytics'>;
@@ -23,16 +24,22 @@ export default function EnvironmentalAnalyticsScreen({ navigation }: Props) {
 
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await getAnalyticsRequest({ slug: selectedCity.slug, days: 14 });
       if (res.success && 'data' in res) {
         setAnalytics(res.data);
+      } else {
+        setLoadError('Failed to load analytics for this city.');
       }
-    } catch {
-      // handled in UI
+    } catch (error) {
+      setLoadError(
+        getApiErrorMessage(error, 'Failed to load analytics for this city.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -145,7 +152,7 @@ export default function EnvironmentalAnalyticsScreen({ navigation }: Props) {
           </>
         ) : (
           <ErrorState
-            message="Failed to load analytics for this city."
+            message={loadError ?? 'Failed to load analytics for this city.'}
             onRetry={loadAnalytics}
           />
         )}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import type {
   GeolocationError,
@@ -56,19 +56,31 @@ const ANDROID_FINE_PERMISSION =
 
 const CACHED_POSITION_OPTIONS: GeolocationOptions = {
   enableHighAccuracy: false,
-  timeout: 3000,
+  timeout: 2500,
   maximumAge: 120000,
 };
 
 const HIGH_ACCURACY_POSITION_OPTIONS: GeolocationOptions = {
   enableHighAccuracy: true,
-  timeout: 15000,
+  timeout: 10000,
   maximumAge: 15000,
 };
 
 const NETWORK_FALLBACK_POSITION_OPTIONS: GeolocationOptions = {
   enableHighAccuracy: false,
-  timeout: 12000,
+  timeout: 7000,
+  maximumAge: 300000,
+};
+
+const ANDROID_GPS_FALLBACK_OPTIONS: GeolocationOptions = {
+  enableHighAccuracy: true,
+  timeout: 4500,
+  maximumAge: 300000,
+};
+
+const ANDROID_NETWORK_FALLBACK_OPTIONS: GeolocationOptions = {
+  enableHighAccuracy: false,
+  timeout: 4500,
   maximumAge: 300000,
 };
 
@@ -84,20 +96,30 @@ const ERROR_CODE_PERMISSION_DENIED = 1;
 const ERROR_CODE_POSITION_UNAVAILABLE = 2;
 const ERROR_CODE_TIMEOUT = 3;
 
-let androidConfigured = false;
+type AndroidLocationProvider = 'playServices' | 'android';
 
-function configureGeolocationOnce(): void {
-  if (Platform.OS !== 'android' || androidConfigured) {
+let currentAndroidProvider: AndroidLocationProvider | null = null;
+
+function setAndroidLocationProvider(provider: AndroidLocationProvider): void {
+  if (Platform.OS !== 'android') {
     return;
   }
 
-  androidConfigured = true;
+  if (currentAndroidProvider === provider) {
+    return;
+  }
+
+  currentAndroidProvider = provider;
   if (typeof Geolocation.setRNConfiguration === 'function') {
     Geolocation.setRNConfiguration({
       skipPermissionRequests: true,
-      locationProvider: 'playServices',
+      locationProvider: provider,
     });
   }
+}
+
+export function resetLocationProviderStateForTests(): void {
+  currentAndroidProvider = null;
 }
 
 export function isValidCoordinatePair(
@@ -232,6 +254,20 @@ function classifyPositionError(
   }
 
   if (error.code === ERROR_CODE_POSITION_UNAVAILABLE) {
+    const lower = (error.message ?? '').toLowerCase();
+    // PlayServicesLocationManager emits "lastLocation" unavailability transiently when
+    // FusedLocationProvider has no cached fix yet, even while GPS/Location services are ON.
+    if (
+      lower.includes('lastlocation') &&
+      !lower.includes('settings') &&
+      !lower.includes('no location provider')
+    ) {
+      return {
+        errorType: 'unavailable',
+        message: POSITION_UNAVAILABLE_MESSAGE,
+      };
+    }
+
     return {
       errorType: 'services_disabled',
       message: SERVICES_DISABLED_MESSAGE,
@@ -280,6 +316,8 @@ export function useLocation(
   const requestSeqRef = useRef(0);
   const watchIdRef = useRef<number | null>(null);
   const activeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const shouldRetryOnForegroundRef = useRef(false);
+  const requestLocationRef = useRef<() => void>(() => {});
 
   const clearTimers = useCallback(() => {
     activeTimersRef.current.forEach((timerId) => clearTimeout(timerId));
@@ -300,11 +338,12 @@ export function useLocation(
 
   useEffect(() => {
     isMountedRef.current = true;
-    configureGeolocationOnce();
+    setAndroidLocationProvider('playServices');
     return () => {
       isMountedRef.current = false;
       requestSeqRef.current += 1;
       inFlightRef.current = false;
+      shouldRetryOnForegroundRef.current = false;
       clearTimers();
       if (watchIdRef.current !== null) {
         if (typeof Geolocation.clearWatch === 'function') {
@@ -314,6 +353,28 @@ export function useLocation(
       }
     };
   }, [clearTimers]);
+
+  useEffect(() => {
+    if (typeof AppState?.addEventListener !== 'function') {
+      return;
+    }
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (
+        nextState === 'active' &&
+        shouldRetryOnForegroundRef.current &&
+        !inFlightRef.current &&
+        isMountedRef.current
+      ) {
+        shouldRetryOnForegroundRef.current = false;
+        requestLocationRef.current();
+      }
+    });
+
+    return () => {
+      subscription?.remove?.();
+    };
+  }, []);
 
   const getSinglePosition = useCallback(
     (
@@ -463,12 +524,26 @@ export function useLocation(
 
     const runPipeline = async () => {
       try {
-        const permission = await requestPlatformLocationPermission();
+        let permission: PermissionOutcome;
+        try {
+          permission = await requestPlatformLocationPermission();
+        } catch {
+          if (!isMountedRef.current || requestSeqRef.current !== seq) {
+            return;
+          }
+          setLocation(null);
+          setStatus('unavailable');
+          setErrorType('permission_denied');
+          setMessage(PERMISSION_DENIED_MESSAGE);
+          return;
+        }
+
         if (!isMountedRef.current || requestSeqRef.current !== seq) {
           return;
         }
 
         if (!permission.granted) {
+          setLocation(null);
           setStatus('unavailable');
           setErrorType(
             permission.blocked ? 'permission_blocked' : 'permission_denied',
@@ -480,6 +555,8 @@ export function useLocation(
           );
           return;
         }
+
+        setAndroidLocationProvider('playServices');
 
         // Step 1: Try recent cached / fused network fix immediately.
         const cachedAttempt = await getSinglePosition(
@@ -500,6 +577,7 @@ export function useLocation(
 
         if (cachedAttempt.error.code === ERROR_CODE_PERMISSION_DENIED) {
           const classified = classifyPositionError(cachedAttempt.error);
+          setLocation(null);
           setStatus('unavailable');
           setErrorType(classified.errorType);
           setMessage(classified.message);
@@ -507,6 +585,7 @@ export function useLocation(
         }
 
         let lastAttempt = cachedAttempt;
+        let sawInvalidCoordinates = Boolean(cachedAttempt.invalidCoordinates);
 
         // Step 2: Try high-accuracy GPS when fine permission is granted.
         if (permission.hasFine) {
@@ -527,8 +606,12 @@ export function useLocation(
           }
 
           lastAttempt = highAccuracyAttempt;
+          sawInvalidCoordinates =
+            sawInvalidCoordinates ||
+            Boolean(highAccuracyAttempt.invalidCoordinates);
           if (highAccuracyAttempt.error.code === ERROR_CODE_PERMISSION_DENIED) {
             const classified = classifyPositionError(highAccuracyAttempt.error);
+            setLocation(null);
             setStatus('unavailable');
             setErrorType(classified.errorType);
             setMessage(classified.message);
@@ -537,8 +620,6 @@ export function useLocation(
         }
 
         // Step 3: Network / balanced fallback & broader cached window.
-        // Skip only if Step 1 already returned invalid coordinates without trying network fallback,
-        // or run whenever GPS timed out / was unavailable / only coarse permission exists.
         const fallbackAttempt = await getSinglePosition(
           NETWORK_FALLBACK_POSITION_OPTIONS,
           seq,
@@ -555,22 +636,110 @@ export function useLocation(
           return;
         }
 
-        if (
-          fallbackAttempt.invalidCoordinates ||
-          lastAttempt.invalidCoordinates
-        ) {
+        sawInvalidCoordinates =
+          sawInvalidCoordinates || Boolean(fallbackAttempt.invalidCoordinates);
+        if (fallbackAttempt.error.code === ERROR_CODE_PERMISSION_DENIED) {
+          const classified = classifyPositionError(fallbackAttempt.error);
+          setLocation(null);
+          setStatus('unavailable');
+          setErrorType(classified.errorType);
+          setMessage(classified.message);
+          return;
+        }
+
+        let finalError =
+          fallbackAttempt.error.code === ERROR_CODE_TIMEOUT ||
+          lastAttempt.error.code !== ERROR_CODE_TIMEOUT
+            ? fallbackAttempt.error
+            : lastAttempt.error;
+
+        // Step 4: On Android, fall back from Play Services FusedLocationProvider to
+        // native LocationManager ("android") if Play Services timed out or failed.
+        // This rescues emulators without warmed Play Services and devices with
+        // Google Location Accuracy disabled.
+        if (Platform.OS === 'android') {
+          setAndroidLocationProvider('android');
+
+          if (permission.hasFine) {
+            const androidGpsAttempt = await getSinglePosition(
+              ANDROID_GPS_FALLBACK_OPTIONS,
+              seq,
+            );
+            if (!isMountedRef.current || requestSeqRef.current !== seq) {
+              return;
+            }
+            if (androidGpsAttempt.ok) {
+              setLocation(androidGpsAttempt.point);
+              setStatus('available');
+              setErrorType(null);
+              setMessage(null);
+              startWatching(permission.hasFine, seq);
+              return;
+            }
+            sawInvalidCoordinates =
+              sawInvalidCoordinates ||
+              Boolean(androidGpsAttempt.invalidCoordinates);
+            if (androidGpsAttempt.error.code === ERROR_CODE_PERMISSION_DENIED) {
+              const classified = classifyPositionError(androidGpsAttempt.error);
+              setLocation(null);
+              setStatus('unavailable');
+              setErrorType(classified.errorType);
+              setMessage(classified.message);
+              return;
+            }
+            finalError = androidGpsAttempt.error;
+          }
+
+          const androidNetAttempt = await getSinglePosition(
+            ANDROID_NETWORK_FALLBACK_OPTIONS,
+            seq,
+          );
+          if (!isMountedRef.current || requestSeqRef.current !== seq) {
+            return;
+          }
+          if (androidNetAttempt.ok) {
+            setLocation(androidNetAttempt.point);
+            setStatus('available');
+            setErrorType(null);
+            setMessage(null);
+            startWatching(permission.hasFine, seq);
+            return;
+          }
+          sawInvalidCoordinates =
+            sawInvalidCoordinates ||
+            Boolean(androidNetAttempt.invalidCoordinates);
+          if (androidNetAttempt.error.code === ERROR_CODE_PERMISSION_DENIED) {
+            const classified = classifyPositionError(androidNetAttempt.error);
+            setLocation(null);
+            setStatus('unavailable');
+            setErrorType(classified.errorType);
+            setMessage(classified.message);
+            return;
+          }
+
+          finalError =
+            androidNetAttempt.error.code === ERROR_CODE_TIMEOUT ||
+            finalError.code !== ERROR_CODE_TIMEOUT
+              ? androidNetAttempt.error
+              : finalError;
+        }
+
+        if (sawInvalidCoordinates) {
+          setLocation(null);
           setStatus('unavailable');
           setErrorType('invalid_coordinates');
           setMessage(INVALID_COORDINATES_MESSAGE);
           return;
         }
 
-        const finalError =
-          fallbackAttempt.error.code === ERROR_CODE_TIMEOUT ||
-          lastAttempt.error.code !== ERROR_CODE_TIMEOUT
-            ? fallbackAttempt.error
-            : lastAttempt.error;
         const classified = classifyPositionError(finalError);
+        if (
+          classified.errorType === 'services_disabled' ||
+          classified.errorType === 'permission_denied' ||
+          classified.errorType === 'permission_blocked'
+        ) {
+          setLocation(null);
+        }
         setStatus('unavailable');
         setErrorType(classified.errorType);
         setMessage(classified.message);
@@ -579,8 +748,8 @@ export function useLocation(
           return;
         }
         setStatus('unavailable');
-        setErrorType('permission_denied');
-        setMessage(PERMISSION_DENIED_MESSAGE);
+        setErrorType('unavailable');
+        setMessage(POSITION_UNAVAILABLE_MESSAGE);
       } finally {
         if (requestSeqRef.current === seq) {
           inFlightRef.current = false;
@@ -591,9 +760,12 @@ export function useLocation(
     runPipeline();
   }, [clearTimers, getSinglePosition, startWatching, stopWatching]);
 
+  requestLocationRef.current = requestLocation;
+
   const clearLocation = useCallback(() => {
     requestSeqRef.current += 1;
     inFlightRef.current = false;
+    shouldRetryOnForegroundRef.current = false;
     clearTimers();
     stopWatching();
     setLocation(null);
@@ -603,6 +775,7 @@ export function useLocation(
   }, [clearTimers, stopWatching]);
 
   const openLocationSettings = useCallback(() => {
+    shouldRetryOnForegroundRef.current = true;
     if (typeof Linking.openSettings === 'function') {
       Linking.openSettings().catch(() => {});
       return;

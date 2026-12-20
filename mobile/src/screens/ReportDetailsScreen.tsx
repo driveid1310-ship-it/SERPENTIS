@@ -5,8 +5,6 @@ import {
   StyleSheet,
   ActivityIndicator,
   FlatList,
-  Image,
-  Pressable,
   Alert,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,9 +14,12 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup, StickyActionBar } from '../components/Button/ButtonGroup';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import BottomSheet from '../components/Sheet/BottomSheet';
+import SafeImage from '../components/Media/SafeImage';
 import EmptyState from '../components/Feedback/EmptyState';
 import ErrorState from '../components/Feedback/ErrorState';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -69,44 +70,23 @@ function formatRelativeTime(createdAt: string | undefined): string {
 
 interface ReportImageItemProps {
   uri: string;
-  theme: ThemeTokens;
   styles: ReturnType<typeof createStyles>;
 }
 
-function ReportImageItem({ uri, theme, styles }: ReportImageItemProps) {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-
+function ReportImageItem({ uri, styles }: ReportImageItemProps) {
   if (!uri || typeof uri !== 'string' || uri.trim() === '') {
     return null;
   }
 
   return (
-    <View style={styles.reportImageContainer}>
-      {loading && !error ? (
-        <View style={styles.imageLoadingOverlay}>
-          <ActivityIndicator color={theme.colors.primary} size="small" />
-        </View>
-      ) : null}
-      {error ? (
-        <View style={styles.imageErrorContainer}>
-          <AppIcon name="image" size="lg" color={theme.colors.textTertiary} />
-          <Text style={styles.imageErrorText}>Image unavailable</Text>
-        </View>
-      ) : (
-        <Image
-          source={{ uri: uri.trim() }}
-          style={styles.reportImage}
-          resizeMode="cover"
-          onLoadStart={() => setLoading(true)}
-          onLoadEnd={() => setLoading(false)}
-          onError={() => {
-            setLoading(false);
-            setError(true);
-          }}
-        />
-      )}
-    </View>
+    <SafeImage
+      uri={uri}
+      containerStyle={styles.reportImageContainer}
+      resizeMode="cover"
+      showRetryOnError
+      fallbackLabel="Image unavailable"
+      accessibilityLabel="Report evidence photo"
+    />
   );
 }
 
@@ -262,7 +242,6 @@ export default function ReportDetailsScreen({
                   <ReportImageItem
                     key={`${img}-${index}`}
                     uri={img}
-                    theme={theme}
                     styles={styles}
                   />
                 ))}
@@ -342,7 +321,7 @@ export default function ReportDetailsScreen({
               <AppButton
                 label="Official Filing Guide & Dossier"
                 onPress={() => setOfficialModalVisible(true)}
-                size="sm"
+                size="md"
                 rightIcon={<AppIcon name="external-link" size="xs" color={theme.colors.onPrimary} />}
               />
             </View>
@@ -358,7 +337,7 @@ export default function ReportDetailsScreen({
                   ? 'Moderator Tools'
                   : 'Manage Your Report'}
               </Text>
-              <View style={styles.modButtons}>
+              <ButtonGroup style={styles.modButtons}>
                 {report.status !== 'in-progress' ? (
                   <AppButton
                     label="Mark In Progress"
@@ -378,55 +357,34 @@ export default function ReportDetailsScreen({
                     style={styles.modBtn}
                   />
                 ) : null}
-              </View>
+              </ButtonGroup>
             </View>
           ) : null}
 
-          <View style={styles.actionRow}>
-            <Pressable
-              style={[styles.pillAction, isUpvoted && styles.pillActionActive]}
+          <ButtonGroup style={styles.actionRow}>
+            <ChoiceChip
+              label={`Support (${report.upvotes?.length || 0})`}
+              leftIcon="thumbs-up"
+              selected={isUpvoted}
               onPress={toggleUpvote}
-            >
-              <AppIcon
-                name="thumbs-up"
-                size="xs"
-                color={isUpvoted ? theme.colors.primary : theme.colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.pillActionText,
-                  isUpvoted && styles.pillActionTextActive,
-                ]}
-              >
-                Support ({report.upvotes?.length || 0})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.pillAction, isObserved && styles.pillActionActive]}
+              size="sm"
+              style={styles.engagementChip}
+            />
+            <ChoiceChip
+              label={`Observed (${(report.personallyObserved && report.personallyObserved.length) || 0})`}
+              leftIcon="eye"
+              selected={isObserved}
               onPress={toggleObservation}
-            >
-              <AppIcon
-                name="eye"
-                size="xs"
-                color={isObserved ? theme.colors.primary : theme.colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.pillActionText,
-                  isObserved && styles.pillActionTextActive,
-                ]}
-              >
-                Observed ({(report.personallyObserved && report.personallyObserved.length) || 0})
-              </Text>
-            </Pressable>
-          </View>
+              size="sm"
+              style={styles.engagementChip}
+            />
+          </ButtonGroup>
 
           <AppButton
             label="Discuss in Community"
             onPress={openShareModal}
             variant="secondary"
-            size="sm"
+            size="md"
             leftIcon={<AppIcon name="share-2" size="xs" color={theme.colors.text} />}
             style={styles.shareButton}
           />
@@ -520,7 +478,7 @@ export default function ReportDetailsScreen({
         showsVerticalScrollIndicator={false}
       />
 
-      <View style={styles.composerContainer}>
+      <StickyActionBar style={styles.composerContainer}>
         {commentError ? (
           <Text style={styles.composerError}>{commentError}</Text>
         ) : null}
@@ -545,7 +503,7 @@ export default function ReportDetailsScreen({
             loading={isPostingComment}
           />
         </View>
-      </View>
+      </StickyActionBar>
 
       <BottomSheet
         visible={shareModalVisible}
@@ -657,28 +615,6 @@ const createStyles = (theme: ThemeTokens) =>
       justifyContent: 'center',
       alignItems: 'center',
     },
-    reportImage: {
-      width: '100%',
-      height: '100%',
-    },
-    imageLoadingOverlay: {
-      ...(StyleSheet.absoluteFill as object),
-      justifyContent: 'center',
-      alignItems: 'center',
-      backgroundColor: theme.colors.overlay,
-      zIndex: 1,
-    },
-    imageErrorContainer: {
-      width: '100%',
-      height: '100%',
-      justifyContent: 'center',
-      alignItems: 'center',
-      gap: 6,
-    },
-    imageErrorText: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.textSecondary,
-    },
     moderatorBlock: {
       paddingTop: theme.spacing.md,
       marginBottom: theme.spacing.md,
@@ -694,43 +630,19 @@ const createStyles = (theme: ThemeTokens) =>
       letterSpacing: 0.5,
     },
     modButtons: {
-      flexDirection: 'row',
-      gap: theme.spacing.sm,
       flexWrap: 'wrap',
     },
     modBtn: {
       flex: 1,
     },
     actionRow: {
-      flexDirection: 'row',
-      gap: theme.spacing.sm,
       borderTopWidth: 1,
       borderTopColor: theme.colors.border,
       paddingTop: theme.spacing.md,
       flexWrap: 'wrap',
     },
-    pillAction: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: theme.radius.round,
-    },
-    pillActionActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    pillActionText: {
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.textSecondary,
-    },
-    pillActionTextActive: {
-      color: theme.colors.primary,
+    engagementChip: {
+      flex: 1,
     },
     shareButton: {
       marginTop: theme.spacing.md,

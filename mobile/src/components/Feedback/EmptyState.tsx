@@ -37,7 +37,7 @@ export default function EmptyState({
           label={actionLabel}
           onPress={onActionPress}
           variant="outline"
-          size="sm"
+          size="md"
           fullWidth={false}
           style={styles.button}
         />

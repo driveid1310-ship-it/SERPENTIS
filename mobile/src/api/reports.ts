@@ -21,6 +21,7 @@ export async function uploadReportImageRequest(
     '/reports/upload-image',
     formData,
     {
+      timeout: 45000,
       headers: {
         'Content-Type': 'multipart/form-data',
       },

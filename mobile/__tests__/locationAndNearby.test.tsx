@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Linking, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 
 const mockSetRNConfiguration = jest.fn();
 const mockRequestAuthorization = jest.fn();
@@ -41,11 +41,13 @@ jest.mock('../src/api/reports', () => ({
 
 import {
   isValidCoordinatePair,
+  resetLocationProviderStateForTests,
   useLocation,
   type UseLocationResult,
 } from '../src/hooks/useLocation';
 import { usePlaces } from '../src/hooks/usePlaces';
 import { useNearbyReports } from '../src/hooks/useNearbyReports';
+import { fetchNearbyReports } from '../src/services/reportService';
 import type { GeoJSONPoint } from '../src/types/report';
 
 function renderHook<T>(useHook: () => T) {
@@ -115,6 +117,7 @@ async function flushMicrotasks(ticks = 6) {
 describe('Android Location Hook & Nearby Places Integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetLocationProviderStateForTests();
     (Platform as { OS: string }).OS = 'android';
     (PermissionsAndroid.check as jest.Mock).mockResolvedValue(false);
     (PermissionsAndroid.requestMultiple as jest.Mock).mockResolvedValue({
@@ -433,5 +436,149 @@ describe('Android Location Hook & Nearby Places Integration', () => {
 
     placesHook.unmount();
     reportsHook.unmount();
+  });
+
+  it('falls back to native Android LocationManager when Play Services times out or fails', async () => {
+    (PermissionsAndroid.check as jest.Mock).mockResolvedValue(true);
+
+    mockGetCurrentPosition
+      // Play Services Step 1 (cached) fails transiently
+      .mockImplementationOnce((_s, error) => {
+        error(makeError(2, 'Location not available (FusedLocationProvider/lastLocation).'));
+      })
+      // Play Services Step 2 (high accuracy) times out
+      .mockImplementationOnce((_s, error) => {
+        error(makeError(3, 'Location request timed out'));
+      })
+      // Play Services Step 3 (network) times out
+      .mockImplementationOnce((_s, error) => {
+        error(makeError(3, 'Location request timed out'));
+      })
+      // Native Android LocationManager fallback succeeds immediately
+      .mockImplementationOnce((success) => {
+        success(makePosition(19.1668, 73.2355));
+      });
+
+    const hook = renderHook<UseLocationResult>(() => useLocation({ watch: true }));
+    await act(async () => {
+      hook.current.requestLocation();
+      await flushMicrotasks(14);
+    });
+
+    expect(mockSetRNConfiguration).toHaveBeenCalledWith({
+      skipPermissionRequests: true,
+      locationProvider: 'playServices',
+    });
+    expect(mockSetRNConfiguration).toHaveBeenCalledWith({
+      skipPermissionRequests: true,
+      locationProvider: 'android',
+    });
+    expect(hook.current.status).toBe('available');
+    expect(hook.current.location).toEqual({
+      type: 'Point',
+      coordinates: [73.2355, 19.1668],
+    });
+    expect(mockWatchPosition).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
+  it('prevents indefinite loading via safety timeout when native geolocation never responds', async () => {
+    jest.useFakeTimers();
+    try {
+      (PermissionsAndroid.check as jest.Mock).mockResolvedValue(true);
+      // Simulate native module silently hanging without invoking success or error
+      mockGetCurrentPosition.mockImplementation(() => undefined);
+
+      const hook = renderHook<UseLocationResult>(() => useLocation());
+      act(() => {
+        hook.current.requestLocation();
+      });
+
+      expect(hook.current.status).toBe('checking');
+
+      // Advance past all bounded attempt timeouts + safety buffers
+      for (let i = 0; i < 6; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(15000);
+          await flushMicrotasks();
+        });
+      }
+
+      expect(hook.current.status).toBe('unavailable');
+      expect(hook.current.errorType).toBe('timeout');
+      expect(hook.current.location).toBeNull();
+      hook.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('automatically retries location when returning from Android Settings and clears stale coordinates on denial', async () => {
+    let appStateListener: ((state: string) => void) | null = null;
+    (AppState.addEventListener as jest.Mock).mockImplementation((_ev, cb) => {
+      appStateListener = cb;
+      return { remove: jest.fn() };
+    });
+
+    // First acquire a valid location
+    (PermissionsAndroid.check as jest.Mock).mockResolvedValue(true);
+    mockGetCurrentPosition.mockImplementationOnce((success) => {
+      success(makePosition(19.1668, 73.2355));
+    });
+
+    const hook = renderHook<UseLocationResult>(() => useLocation());
+    await act(async () => {
+      hook.current.requestLocation();
+      await flushMicrotasks();
+    });
+    expect(hook.current.location).not.toBeNull();
+
+    // Simulate permission revoked before user retries -> stale location cleared
+    (PermissionsAndroid.check as jest.Mock).mockResolvedValue(false);
+    (PermissionsAndroid.requestMultiple as jest.Mock).mockResolvedValue({
+      [PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION]:
+        PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
+      [PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION]:
+        PermissionsAndroid.RESULTS.DENIED,
+    });
+
+    await act(async () => {
+      hook.current.requestLocation();
+      await flushMicrotasks();
+    });
+    expect(hook.current.status).toBe('unavailable');
+    expect(hook.current.errorType).toBe('permission_blocked');
+    expect(hook.current.location).toBeNull();
+
+    // User opens Settings, grants permission, and returns to foreground
+    act(() => {
+      hook.current.openLocationSettings();
+    });
+    (PermissionsAndroid.check as jest.Mock).mockResolvedValue(true);
+    mockGetCurrentPosition.mockImplementationOnce((success) => {
+      success(makePosition(19.17, 73.24));
+    });
+
+    await act(async () => {
+      appStateListener?.('active');
+      await flushMicrotasks();
+    });
+
+    expect(hook.current.status).toBe('available');
+    expect(hook.current.location).toEqual({
+      type: 'Point',
+      coordinates: [73.24, 19.17],
+    });
+    hook.unmount();
+  });
+
+  it('rejects out-of-range coordinates in fetchNearbyReports before making API requests', async () => {
+    await expect(fetchNearbyReports(250, 19.1, 5000)).rejects.toThrow(
+      'Valid GPS coordinates are required.',
+    );
+    await expect(fetchNearbyReports(73.2, Number.NaN, 5000)).rejects.toThrow(
+      'Valid GPS coordinates are required.',
+    );
+    expect(mockGetNearbyReportsRequest).not.toHaveBeenCalled();
   });
 });

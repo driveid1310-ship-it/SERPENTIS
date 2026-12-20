@@ -54,4 +54,8 @@ module.exports = {
     canOpenURL: jest.fn(async () => true),
     openSettings: jest.fn(async () => true),
   },
+  AppState: {
+    currentState: 'active',
+    addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
 };

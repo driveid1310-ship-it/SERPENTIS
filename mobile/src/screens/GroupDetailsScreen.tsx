@@ -6,6 +6,7 @@ import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
 import AppIcon from '../components/Icon/AppIcon';
 import ConfirmDialog from '../components/Dialog/ConfirmDialog';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -115,24 +116,29 @@ export default function GroupDetailsScreen({ navigation, route }: Props) {
 
       <View style={styles.actions}>
         {membership ? (
-          <>
+          <ButtonGroup direction="column" spacing="md">
             <AppButton
               label="Open Group Chat"
               onPress={handleOpenChat}
+              size="lg"
               leftIcon={<AppIcon name="message-square" size="sm" color={theme.colors.onPrimary} />}
             />
             <AppButton
               label="Leave Group"
               onPress={() => setLeaveDialogOpen(true)}
-              variant="outline"
+              variant="destructive"
+              size="md"
               disabled={actionLoading}
+              leftIcon={<AppIcon name="log-out" size="xs" color={theme.colors.error} />}
             />
-          </>
+          </ButtonGroup>
         ) : (
           <AppButton
             label="Join Group"
             onPress={handleJoin}
+            size="lg"
             loading={actionLoading}
+            loadingLabel="Joining..."
             disabled={actionLoading}
           />
         )}

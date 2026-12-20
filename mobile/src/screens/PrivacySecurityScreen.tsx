@@ -78,12 +78,15 @@ export default function PrivacySecurityScreen({
           label="Reset Password via Email"
           onPress={handlePasswordResetPress}
           variant="secondary"
+          size="md"
           style={styles.actionButton}
         />
         <AppButton
           label="Log Out"
           onPress={() => setLogoutDialogOpen(true)}
-          variant="outline"
+          variant="destructive"
+          size="md"
+          leftIcon={<AppIcon name="log-out" size="xs" color={theme.colors.error} />}
           loading={isLoggingOut}
           disabled={isLoggingOut}
         />

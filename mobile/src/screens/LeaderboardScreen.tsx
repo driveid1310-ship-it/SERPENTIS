@@ -5,6 +5,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import SafeImage from '../components/Media/SafeImage';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
@@ -84,9 +85,17 @@ export default function LeaderboardScreen({ navigation }: Props) {
           </View>
 
           <View style={styles.avatar}>
-            <Text style={styles.avatarInitial}>
-              {item.fullName.charAt(0).toUpperCase()}
-            </Text>
+            <SafeImage
+              uri={item.profilePicture}
+              containerStyle={styles.avatarImage}
+              showLoading={false}
+              accessibilityLabel={`${item.fullName} avatar`}
+              fallback={
+                <Text style={styles.avatarInitial}>
+                  {item.fullName.charAt(0).toUpperCase()}
+                </Text>
+              }
+            />
           </View>
 
           <View style={styles.infoContainer}>
@@ -186,6 +195,11 @@ const createStyles = (theme: ThemeTokens) =>
       backgroundColor: theme.colors.primarySoft,
       alignItems: 'center',
       justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    avatarImage: {
+      width: '100%',
+      height: '100%',
     },
     avatarInitial: {
       fontSize: theme.typography.fontSizes.md,

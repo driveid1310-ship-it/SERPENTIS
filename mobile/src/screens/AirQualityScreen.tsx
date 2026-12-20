@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon from '../components/Icon/AppIcon';
 import MiniBarChart from '../components/Charts/MiniBarChart';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -15,6 +16,7 @@ import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getAirQualityRequest } from '../api/environment';
+import { getApiErrorMessage } from '../config/axios';
 import type { AirQualityData, PollutantKey } from '../types/environment';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AirQuality'>;
@@ -55,8 +57,8 @@ export default function AirQualityScreen({ navigation }: Props) {
         } else {
           setError('Unable to load air quality data.');
         }
-      } catch {
-        setError('Could not connect to air quality service.');
+      } catch (err) {
+        setError(getApiErrorMessage(err, 'Could not connect to air quality service.'));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -100,14 +102,14 @@ export default function AirQualityScreen({ navigation }: Props) {
 
       <View style={styles.contentWrap}>
         <View style={styles.toolbarRow}>
-          <Pressable
+          <ChoiceChip
+            label={selectedCity.name}
+            leftIcon="map-pin"
+            rightIcon="chevron-down"
+            size="sm"
             onPress={() => navigation.navigate('CitySelector')}
-            style={styles.pillBtn}
-          >
-            <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
-            <Text style={styles.pillText}>{selectedCity.name}</Text>
-            <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
-          </Pressable>
+            accessibilityLabel={`Change city: ${selectedCity.name}`}
+          />
         </View>
 
         {loading ? (
@@ -228,22 +230,6 @@ const createStyles = (theme: ThemeTokens) =>
     toolbarRow: {
       flexDirection: 'row',
       marginBottom: theme.spacing.md,
-    },
-    pillBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    pillText: {
-      color: theme.colors.text,
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
     },
     card: {
       marginBottom: theme.spacing.md,

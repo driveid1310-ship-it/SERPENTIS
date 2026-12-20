@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import MiniBarChart from '../components/Charts/MiniBarChart';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -15,6 +16,7 @@ import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getWeatherRequest } from '../api/environment';
+import { getApiErrorMessage } from '../config/axios';
 import type { WeatherData } from '../types/environment';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Weather'>;
@@ -69,8 +71,13 @@ export default function WeatherScreen({ navigation }: Props) {
         } else {
           setError('Unable to load weather data.');
         }
-      } catch {
-        setError('Could not connect to weather service. Check network and retry.');
+      } catch (err) {
+        setError(
+          getApiErrorMessage(
+            err,
+            'Could not connect to weather service. Check network and retry.',
+          ),
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -110,22 +117,23 @@ export default function WeatherScreen({ navigation }: Props) {
 
       <View style={styles.contentWrap}>
         <View style={styles.toolbarRow}>
-          <Pressable
+          <ChoiceChip
+            label={selectedCity.name}
+            leftIcon="map-pin"
+            rightIcon="chevron-down"
+            size="sm"
             onPress={() => navigation.navigate('CitySelector')}
-            style={styles.pillBtn}
-          >
-            <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
-            <Text style={styles.pillText}>{selectedCity.name}</Text>
-            <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
-          </Pressable>
+            accessibilityLabel={`Change city: ${selectedCity.name}`}
+          />
 
-          <Pressable
+          <ChoiceChip
+            label={`Unit: °${temperatureUnit}`}
+            leftIcon="thermometer"
+            selected
+            size="sm"
             onPress={() => setTemperatureUnit(temperatureUnit === 'C' ? 'F' : 'C')}
-            style={styles.unitBtn}
-          >
-            <AppIcon name="thermometer" size="xs" color={theme.colors.primary} />
-            <Text style={styles.pillText}>Unit: °{temperatureUnit}</Text>
-          </Pressable>
+            accessibilityLabel={`Switch temperature unit, currently degrees ${temperatureUnit}`}
+          />
         </View>
 
         {loading ? (
@@ -366,33 +374,6 @@ const createStyles = (theme: ThemeTokens) =>
       alignItems: 'center',
       marginBottom: theme.spacing.md,
       gap: theme.spacing.sm,
-    },
-    pillBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    unitBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.primarySoft,
-      borderWidth: 1,
-      borderColor: theme.colors.primary + '44',
-    },
-    pillText: {
-      color: theme.colors.text,
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
     },
     warnCard: {
       borderColor: theme.colors.warning + '66',

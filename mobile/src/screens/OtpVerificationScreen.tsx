@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthButton from '../components/AuthButton/AuthButton';
+import AppButton from '../components/Button/AppButton';
 import OtpInput from '../components/OtpInput/OtpInput';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
@@ -134,29 +135,21 @@ export default function OtpVerificationScreen({
           If you do not see the email, check your spam folder or wait for the timer to resend.
         </Text>
 
-        <Pressable
+        <AppButton
+          label={loading ? 'Sending...' : resendLabel}
           onPress={handleResend}
+          variant="tertiary"
+          size="sm"
+          fullWidth={false}
           disabled={loading || resendCountdown > 0}
-          accessibilityRole="button"
-          accessibilityState={{
-            disabled: loading || resendCountdown > 0,
-          }}
           style={styles.resendButton}
-        >
-          <Text
-            style={[
-              styles.resendText,
-              (loading || resendCountdown > 0) && styles.resendDisabled,
-            ]}
-          >
-            {loading ? 'Sending...' : resendLabel}
-          </Text>
-        </Pressable>
+        />
 
         <AuthButton
           label="Verify Code"
           onPress={handleVerify}
           loading={loading}
+          loadingLabel="Verifying..."
           disabled={otp.length !== 6}
         />
       </AppCard>
@@ -183,16 +176,6 @@ const createStyles = (theme: ThemeTokens) =>
     },
     resendButton: {
       alignSelf: 'center',
-      marginBottom: theme.spacing.lg,
-      paddingVertical: theme.spacing.xs,
-      paddingHorizontal: theme.spacing.md,
-    },
-    resendText: {
-      color: theme.colors.primary,
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-    },
-    resendDisabled: {
-      color: theme.colors.textTertiary,
+      marginBottom: theme.spacing.md,
     },
   });

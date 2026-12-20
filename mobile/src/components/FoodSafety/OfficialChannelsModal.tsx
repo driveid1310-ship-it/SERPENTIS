@@ -5,7 +5,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   Linking,
   Alert,
   TextInput,
@@ -23,6 +22,8 @@ import { updateOfficialFilingRequest } from '../../api/reports';
 import type { ThemeTokens } from '../../theme/themes';
 import AppIcon from '../Icon/AppIcon';
 import AppButton from '../Button/AppButton';
+import { ButtonGroup } from '../Button/ButtonGroup';
+import ChoiceChip from '../Button/ChoiceChip';
 import AppInput from '../Input/AppInput';
 import AppCard from '../Card/AppCard';
 import { StatusBadge } from '../Status/StatusIndicator';
@@ -122,7 +123,7 @@ export default function OfficialChannelsModal({
           <AppButton
             label="Done"
             onPress={onClose}
-            variant="ghost"
+            variant="tertiary"
             size="sm"
             fullWidth={false}
           />
@@ -135,20 +136,16 @@ export default function OfficialChannelsModal({
               { key: 'dossier', label: 'Dossier' },
               { key: 'record', label: 'Log Docket' },
             ] as const
-          ).map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                style={[styles.tabItem, active && styles.activeTabItem]}
-                onPress={() => setActiveTab(t.key)}
-              >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                  {t.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+          ).map((t) => (
+            <ChoiceChip
+              key={t.key}
+              label={t.label}
+              selected={activeTab === t.key}
+              onPress={() => setActiveTab(t.key)}
+              size="sm"
+              style={styles.tabChip}
+            />
+          ))}
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -177,13 +174,14 @@ export default function OfficialChannelsModal({
                     Best for: <Text style={styles.recommendedValue}>{channel.recommendedFor}</Text>
                   </Text>
 
-                  <View style={styles.actionButtonsRow}>
+                  <ButtonGroup style={styles.actionButtonsRow}>
                     {channel.url ? (
                       <AppButton
                         label="Open Portal"
                         onPress={() => handleOpenLink(channel.url)}
                         size="sm"
                         fullWidth={false}
+                        style={styles.channelActionBtn}
                         rightIcon={<AppIcon name="external-link" size="xs" color={theme.colors.onPrimary} />}
                       />
                     ) : null}
@@ -194,10 +192,11 @@ export default function OfficialChannelsModal({
                         variant="outline"
                         size="sm"
                         fullWidth={false}
+                        style={styles.channelActionBtn}
                         leftIcon={<AppIcon name="phone" size="xs" color={theme.colors.primary} />}
                       />
                     ) : null}
-                  </View>
+                  </ButtonGroup>
                 </AppCard>
               ))}
 
@@ -305,25 +304,12 @@ const createStyles = (theme: ThemeTokens) =>
       borderBottomWidth: 1,
       borderBottomColor: theme.colors.border,
     },
-    tabItem: {
+    tabChip: {
       flex: 1,
-      paddingVertical: 10,
-      alignItems: 'center',
       borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surfaceMuted,
     },
-    activeTabItem: {
-      backgroundColor: theme.colors.primarySoft,
-      borderWidth: 1,
-      borderColor: theme.colors.primary + '50',
-    },
-    tabText: {
-      fontSize: theme.typography.fontSizes.sm,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.textSecondary,
-    },
-    tabTextActive: {
-      color: theme.colors.primary,
+    channelActionBtn: {
+      flex: 1,
     },
     scrollContent: {
       padding: theme.spacing.md,

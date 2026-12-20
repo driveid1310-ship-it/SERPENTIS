@@ -35,8 +35,9 @@ export default function ErrorState({
           label={retryLabel}
           onPress={onRetry}
           variant="outline"
-          size="sm"
+          size="md"
           fullWidth={false}
+          leftIcon={<AppIcon name="refresh-cw" size="xs" color={theme.colors.primary} />}
           style={styles.button}
         />
       ) : null}

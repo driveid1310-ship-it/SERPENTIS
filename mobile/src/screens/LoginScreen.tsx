@@ -119,7 +119,13 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
             <Text style={styles.rememberMeText}>Remember me</Text>
           </Pressable>
 
-          <Pressable onPress={handleForgotPasswordPress} hitSlop={8}>
+          <Pressable
+            onPress={handleForgotPasswordPress}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Forgot Password"
+            style={({ pressed }) => [styles.forgotBtn, pressed && styles.forgotBtnPressed]}
+          >
             <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
           </Pressable>
         </View>
@@ -135,6 +141,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
           label="Sign In"
           onPress={handleLoginPress}
           loading={isSubmitting}
+          loadingLabel="Signing In..."
           style={styles.loginButton}
         />
 
@@ -147,7 +154,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
         <AuthButton
           label="Create Account"
           onPress={handleCreateAccountPress}
-          variant="outline"
+          variant="secondary"
           disabled={isSubmitting}
         />
       </AppCard>
@@ -196,6 +203,14 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: theme.typography.fontSizes.xs,
       color: theme.colors.textSecondary,
       fontWeight: theme.typography.fontWeights.medium,
+    },
+    forgotBtn: {
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: theme.radius.sm,
+    },
+    forgotBtnPressed: {
+      backgroundColor: theme.colors.primarySoft,
     },
     forgotPasswordText: {
       fontSize: theme.typography.fontSizes.xs,

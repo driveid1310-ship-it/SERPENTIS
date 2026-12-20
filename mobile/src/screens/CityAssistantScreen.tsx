@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { StatusBadge } from '../components/Status/StatusIndicator';
@@ -97,13 +98,14 @@ export default function CityAssistantScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>Ask About Your City</Text>
           <View style={styles.chipsWrap}>
             {SUGGESTED_QUESTIONS.map((q) => (
-              <Pressable
+              <ChoiceChip
                 key={q}
+                label={q}
+                selected={question.trim() === q}
                 onPress={() => handleAsk(q)}
-                style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-              >
-                <Text style={styles.chipText}>{q}</Text>
-              </Pressable>
+                size="sm"
+                leftIcon="message-square"
+              />
             ))}
           </View>
 
@@ -115,9 +117,12 @@ export default function CityAssistantScreen({ navigation }: Props) {
           />
 
           <AppButton
-            label={asking ? 'Analyzing Live Data...' : 'Ask SERPENTIS'}
+            label="Ask SERPENTIS"
+            loadingLabel="Analyzing Live Data..."
             onPress={() => handleAsk()}
             loading={asking}
+            disabled={asking || question.trim().length < 3}
+            size="md"
             rightIcon={<AppIcon name="send" size="xs" color={theme.colors.onPrimary} />}
           />
         </AppCard>
@@ -195,22 +200,6 @@ const createStyles = (theme: ThemeTokens) =>
       flexWrap: 'wrap',
       gap: 8,
       marginBottom: theme.spacing.md,
-    },
-    chip: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    pressed: {
-      opacity: 0.75,
-    },
-    chipText: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.primary,
-      fontWeight: theme.typography.fontWeights.medium,
     },
     loadingRow: {
       flexDirection: 'row',

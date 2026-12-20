@@ -1,26 +1,34 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
+  PermissionsAndroid,
+  Platform,
   StyleSheet,
   Text,
   View,
-  Image,
   Pressable,
   ActivityIndicator,
 } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
 import AppCard from '../components/Card/AppCard';
 import Header from '../components/Header/Header';
 import AppInput from '../components/Input/AppInput';
 import Screen from '../components/Screen/Screen';
+import SafeImage from '../components/Media/SafeImage';
 import AppIcon from '../components/Icon/AppIcon';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { updateCurrentUser, UserServiceError } from '../services/userService';
-import { launchImageLibrary, launchCamera, type Asset } from 'react-native-image-picker';
+import {
+  launchImageLibrary,
+  launchCamera,
+  type Asset,
+  type ImagePickerResponse,
+} from 'react-native-image-picker';
 import { uploadReportImage, ReportImageUploadError } from '../services/reportService';
 
 type EditProfileScreenNavigationProp = NativeStackNavigationProp<
@@ -45,7 +53,6 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const initial = user?.fullName?.charAt(0).toUpperCase() || 'C';
 
@@ -53,27 +60,90 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
     navigation.goBack();
   }, [navigation]);
 
+  const handlePickedPhoto = useCallback((res: ImagePickerResponse) => {
+    if (res.didCancel) {
+      return;
+    }
+
+    if (res.errorCode) {
+      setErrorMessage(
+        res.errorCode === 'camera_unavailable'
+          ? 'The camera is unavailable on this device.'
+          : res.errorCode === 'permission'
+            ? 'Camera permission is required to take a photo.'
+            : 'Unable to open the photo picker. Please try again.',
+      );
+      return;
+    }
+
+    const asset = res.assets?.[0];
+    if (!asset?.uri) {
+      setErrorMessage('The selected photo could not be accessed. Please try again.');
+      return;
+    }
+
+    if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+      setErrorMessage('Please select a profile photo smaller than 5 MB.');
+      return;
+    }
+
+    setErrorMessage(null);
+    setLocalPhotoAsset(asset);
+    setProfilePicture(asset.uri);
+  }, []);
+
   const handleChangePhoto = useCallback(() => {
     Alert.alert('Profile Photo', 'Choose an action', [
       {
         text: 'Take Photo',
         onPress: async () => {
-          const res = await launchCamera({ mediaType: 'photo', quality: 0.8 });
-          if (res.assets && res.assets.length > 0) {
-            setLocalPhotoAsset(res.assets[0]);
-            setProfilePicture(res.assets[0].uri || null);
-            setImageError(false);
+          try {
+            if (Platform.OS === 'android') {
+              const permission = await PermissionsAndroid.request(
+                PermissionsAndroid.PERMISSIONS.CAMERA,
+                {
+                  title: 'Camera permission',
+                  message: 'SERPENTIS needs camera access to take a profile photo.',
+                  buttonPositive: 'Continue',
+                  buttonNegative: 'Cancel',
+                },
+              );
+              if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
+                setErrorMessage(
+                  permission === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN
+                    ? 'Camera permission is blocked. Enable it in Android Settings to take a photo.'
+                    : 'Camera permission was denied. Allow camera access to take a photo.',
+                );
+                return;
+              }
+            }
+            const res = await launchCamera({
+              mediaType: 'photo',
+              maxWidth: 1920,
+              maxHeight: 1920,
+              quality: 0.8,
+            });
+            handlePickedPhoto(res);
+          } catch {
+            setErrorMessage('Unable to open the camera. Please try again.');
           }
         },
       },
       {
         text: 'Choose from Gallery',
         onPress: async () => {
-          const res = await launchImageLibrary({ mediaType: 'photo', quality: 0.8 });
-          if (res.assets && res.assets.length > 0) {
-            setLocalPhotoAsset(res.assets[0]);
-            setProfilePicture(res.assets[0].uri || null);
-            setImageError(false);
+          try {
+            const res = await launchImageLibrary({
+              mediaType: 'photo',
+              selectionLimit: 1,
+              restrictMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+              maxWidth: 1920,
+              maxHeight: 1920,
+              quality: 0.8,
+            });
+            handlePickedPhoto(res);
+          } catch {
+            setErrorMessage('Unable to open the photo library. Please try again.');
           }
         },
       },
@@ -81,13 +151,14 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         text: 'Remove Photo',
         style: 'destructive',
         onPress: () => {
+          setErrorMessage(null);
           setLocalPhotoAsset(null);
           setProfilePicture(null);
         },
       },
       { text: 'Cancel', style: 'cancel' },
     ]);
-  }, []);
+  }, [handlePickedPhoto]);
 
   const handleSavePress = useCallback(async () => {
     const normalizedFullName = fullName.trim();
@@ -118,11 +189,17 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
       ]);
     } catch (error) {
       setIsUploadingImage(false);
-      setErrorMessage(
-        error instanceof UserServiceError || error instanceof ReportImageUploadError
-          ? error.message
-          : 'Unable to update your profile. Please try again.',
-      );
+      if (error instanceof ReportImageUploadError && error.isUnavailable) {
+        setErrorMessage(
+          `${error.message} Choose "Remove Photo" to save your display name without uploading a photo.`,
+        );
+      } else {
+        setErrorMessage(
+          error instanceof UserServiceError || error instanceof ReportImageUploadError
+            ? error.message
+            : 'Unable to update your profile. Please try again.',
+        );
+      }
     } finally {
       setIsSaving(false);
     }
@@ -139,15 +216,14 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
       <AppCard elevation="sm" style={styles.photoCard}>
         <Pressable onPress={handleChangePhoto} style={styles.avatarWrapper}>
           <View style={styles.avatarCircle}>
-            {profilePicture && !imageError ? (
-              <Image
-                source={{ uri: profilePicture }}
-                style={styles.avatarImage}
-                onError={() => setImageError(true)}
-              />
-            ) : (
-              <Text style={styles.avatarInitial}>{initial}</Text>
-            )}
+            <SafeImage
+              uri={profilePicture}
+              allowLocal
+              containerStyle={styles.avatarImage}
+              showLoading={false}
+              accessibilityLabel="Profile photo preview"
+              fallback={<Text style={styles.avatarInitial}>{initial}</Text>}
+            />
             {isUploadingImage ? (
               <View style={styles.uploadingOverlay}>
                 <ActivityIndicator color={theme.colors.white} />
@@ -190,20 +266,23 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         </Text>
       </AppCard>
 
-      <View style={styles.actions}>
+      <ButtonGroup direction="column" spacing="sm" style={styles.actions}>
         <AppButton
-          label={isUploadingImage ? 'Uploading Photo...' : 'Save Changes'}
+          label="Save Changes"
           onPress={handleSavePress}
+          size="lg"
           loading={isSaving}
+          loadingLabel={isUploadingImage ? 'Uploading Photo...' : 'Saving...'}
           disabled={isSaving}
         />
         <AppButton
           label="Cancel"
           onPress={handleBackPress}
-          variant="outline"
+          variant="secondary"
+          size="md"
           disabled={isSaving}
         />
-      </View>
+      </ButtonGroup>
     </Screen>
   );
 }

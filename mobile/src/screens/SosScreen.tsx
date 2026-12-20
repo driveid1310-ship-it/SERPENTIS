@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Alert,
   Linking,
 } from 'react-native';
@@ -14,6 +13,8 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import ConfirmDialog from '../components/Dialog/ConfirmDialog';
@@ -140,7 +141,9 @@ export default function SosScreen({ navigation }: SosScreenProps) {
     location,
     status: locationStatus,
     message: locationMessage,
+    canOpenSettings,
     requestLocation,
+    openLocationSettings,
   } = useLocation();
 
   const handleBackPress = useCallback(() => {
@@ -350,49 +353,51 @@ export default function SosScreen({ navigation }: SosScreenProps) {
           {locationMessage ? (
             <Text style={styles.noticeTextConfirm}>{locationMessage}</Text>
           ) : null}
-          <AppButton
-            label="Use Current Location"
-            onPress={handleUseCurrentLocationPress}
-            variant="outline"
-            size="sm"
-            loading={locationStatus === 'checking'}
-            disabled={isSending}
-            leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
-          />
+          <ButtonGroup>
+            <AppButton
+              label="Use Current Location"
+              onPress={handleUseCurrentLocationPress}
+              variant="outline"
+              size="md"
+              fullWidth={!canOpenSettings}
+              loading={locationStatus === 'checking'}
+              loadingLabel="Locating..."
+              disabled={isSending}
+              leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
+              style={canOpenSettings ? styles.flexAction : undefined}
+            />
+            {canOpenSettings ? (
+              <AppButton
+                label="Settings"
+                onPress={openLocationSettings}
+                variant="secondary"
+                size="md"
+                fullWidth={false}
+                disabled={isSending}
+                style={styles.settingsBtn}
+              />
+            ) : null}
+          </ButtonGroup>
         </AppCard>
 
         <SectionHeader title="Send SOS Alert" style={styles.sectionHeader} />
         <AppCard elevation="sm" style={styles.lastCard}>
           <Text style={styles.fieldLabel}>Emergency Type</Text>
           <View style={styles.sosTypeGrid}>
-            {SOS_TYPES.map((type) => {
-              const isSelected = emergencyType === type;
-              return (
-                <Pressable
-                  key={type}
-                  onPress={() => {
-                    setEmergencyType(type);
-                    setSendError(null);
-                    setSendSuccess(null);
-                  }}
-                  style={[
-                    styles.sosTypeChip,
-                    isSelected && styles.sosTypeChipSelected,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Text
-                    style={[
-                      styles.sosTypeChipText,
-                      isSelected && styles.sosTypeChipTextSelected,
-                    ]}
-                  >
-                    {SOS_TYPE_LABELS[type]}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {SOS_TYPES.map((type) => (
+              <ChoiceChip
+                key={type}
+                label={SOS_TYPE_LABELS[type]}
+                selected={emergencyType === type}
+                tone="danger"
+                size="sm"
+                onPress={() => {
+                  setEmergencyType(type);
+                  setSendError(null);
+                  setSendSuccess(null);
+                }}
+              />
+            ))}
           </View>
 
           <AppInput
@@ -419,6 +424,7 @@ export default function SosScreen({ navigation }: SosScreenProps) {
             variant="danger"
             size="lg"
             loading={isSending}
+            loadingLabel="Sending SOS Alert..."
             disabled={isSending || locationStatus === 'checking'}
             leftIcon={<AppIcon name="shield-alert" size="sm" color={theme.colors.white} />}
           />
@@ -590,26 +596,11 @@ const createStyles = (theme: ThemeTokens) =>
       gap: theme.spacing.xs,
       marginBottom: theme.spacing.md,
     },
-    sosTypeChip: {
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingVertical: 7,
-      paddingHorizontal: 12,
+    flexAction: {
+      flex: 1,
     },
-    sosTypeChipSelected: {
-      borderColor: theme.colors.error,
-      backgroundColor: theme.colors.errorSoft,
-    },
-    sosTypeChipText: {
-      fontSize: theme.typography.fontSizes.xs,
-      color: theme.colors.textSecondary,
-      fontWeight: theme.typography.fontWeights.medium,
-    },
-    sosTypeChipTextSelected: {
-      color: theme.colors.error,
-      fontWeight: theme.typography.fontWeights.bold,
+    settingsBtn: {
+      minWidth: 100,
     },
     sendErrorText: {
       color: theme.colors.error,

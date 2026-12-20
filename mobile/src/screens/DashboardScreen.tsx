@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -7,6 +7,8 @@ import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppIcon from '../components/Icon/AppIcon';
 import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
 import { SectionHeader } from '../components/Status/StatusIndicator';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import ErrorState from '../components/Feedback/ErrorState';
@@ -95,16 +97,14 @@ export default function DashboardScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.cityBar}>
-          <Pressable
+          <ChoiceChip
+            label={`${selectedCity.name}, ${selectedCity.state}`}
             onPress={() => navigation.navigate('CitySelector')}
-            style={styles.cityPill}
-          >
-            <AppIcon name="map-pin" size="xs" color={theme.colors.primary} />
-            <Text style={styles.cityPillText}>
-              {selectedCity.name}, {selectedCity.state}
-            </Text>
-            <AppIcon name="chevron-down" size="xs" color={theme.colors.textSecondary} />
-          </Pressable>
+            leftIcon="map-pin"
+            rightIcon="chevron-down"
+            size="sm"
+            accessibilityLabel={`Change selected city: ${selectedCity.name}`}
+          />
         </View>
 
         {loading ? (
@@ -214,29 +214,29 @@ export default function DashboardScreen({ navigation }: Props) {
                   </AppCard>
                 </View>
 
-                <View style={styles.quickNavRow}>
-                  <Pressable
+                <ButtonGroup style={styles.quickNavRow}>
+                  <ChoiceChip
+                    label="Analytics"
+                    leftIcon="trending-up"
                     onPress={() => navigation.navigate('EnvironmentalAnalytics')}
+                    size="md"
                     style={styles.quickNavBtn}
-                  >
-                    <AppIcon name="trending-up" size="xs" color={theme.colors.primary} />
-                    <Text style={styles.quickNavText}>Analytics</Text>
-                  </Pressable>
-                  <Pressable
+                  />
+                  <ChoiceChip
+                    label="Assistant"
+                    leftIcon="bot"
                     onPress={() => navigation.navigate('CityAssistant')}
+                    size="md"
                     style={styles.quickNavBtn}
-                  >
-                    <AppIcon name="bot" size="xs" color={theme.colors.primary} />
-                    <Text style={styles.quickNavText}>Assistant</Text>
-                  </Pressable>
-                  <Pressable
+                  />
+                  <ChoiceChip
+                    label="Monitoring"
+                    leftIcon="activity"
                     onPress={() => navigation.navigate('EnvironmentalMonitoring')}
+                    size="md"
                     style={styles.quickNavBtn}
-                  >
-                    <AppIcon name="activity" size="xs" color={theme.colors.primary} />
-                    <Text style={styles.quickNavText}>Monitoring</Text>
-                  </Pressable>
-                </View>
+                  />
+                </ButtonGroup>
               </>
             ) : null}
 
@@ -320,22 +320,6 @@ const createStyles = (theme: ThemeTokens) =>
       flexDirection: 'row',
       marginBottom: theme.spacing.md,
     },
-    cityPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    cityPillText: {
-      color: theme.colors.text,
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
-    },
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -376,27 +360,13 @@ const createStyles = (theme: ThemeTokens) =>
       marginTop: 4,
     },
     quickNavRow: {
-      flexDirection: 'row',
-      gap: theme.spacing.sm,
       marginTop: theme.spacing.xs,
       marginBottom: theme.spacing.md,
     },
     quickNavBtn: {
       flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingVertical: 11,
       borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    quickNavText: {
-      fontSize: theme.typography.fontSizes.xs,
-      fontWeight: theme.typography.fontWeights.semibold,
-      color: theme.colors.primary,
+      paddingHorizontal: 8,
     },
     sectionSpacing: {
       marginTop: theme.spacing.md,
