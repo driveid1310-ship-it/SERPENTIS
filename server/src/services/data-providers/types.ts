@@ -206,6 +206,8 @@ export interface AIImageAnalysisResult {
   isVerifiedEvidence: false;
   provider: string;
   isAiGenerated: boolean;
+  analysisAvailable?: boolean | undefined;
+  unavailableReason?: string | undefined;
 }
 
 export interface AIProvider {

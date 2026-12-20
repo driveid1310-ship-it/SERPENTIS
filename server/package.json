@@ -8,6 +8,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
+    "seed:badlapur": "tsx src/scripts/seedBadlapur.ts",
     "test": "tsx --test \"tests/**/*.test.ts\""
   },
   "keywords": [],

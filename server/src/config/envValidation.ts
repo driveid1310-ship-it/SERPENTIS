@@ -1,3 +1,5 @@
+import { isCloudinaryConfigured } from './cloudinary.js';
+
 const KNOWN_PLACEHOLDER_SECRETS = new Set([
   'replace_with_a_secure_random_jwt_secret_key',
   'replace_with_a_secure_random_reset_secret',
@@ -94,10 +96,7 @@ export function validateServerEnvironment(): EnvValidationResult {
       warnings.push('SMTP credentials are not configured; password reset emails will fail.');
     }
 
-    const hasCloudinary =
-      Boolean(process.env.CLOUDINARY_CLOUD_NAME?.trim()) &&
-      Boolean(process.env.CLOUDINARY_API_KEY?.trim()) &&
-      Boolean(process.env.CLOUDINARY_API_SECRET?.trim());
+    const hasCloudinary = isCloudinaryConfigured();
     if (!hasCloudinary) {
       warnings.push('Cloudinary credentials are not configured; image uploads will be unavailable.');
     }

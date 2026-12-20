@@ -10,6 +10,95 @@ import type {
 import type { IEnvironmentalAlert } from '../../models/EnvironmentalAlert.js';
 import Report from '../../models/Report.js';
 
+const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
+const SUPPORTED_VISION_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+const PRIVATE_OR_LOCAL_IP_REGEX =
+  /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|::1|\[::1\]|fc00:|fe80:)$/i;
+
+export function validateVisionImageUrl(rawUrl: string): URL {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    throw new Error('A valid public HTTP(S) imageUrl is required for visual analysis.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid imageUrl format for visual analysis.');
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Unsupported imageUrl scheme; only http(s) URLs are allowed.');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    PRIVATE_OR_LOCAL_IP_REGEX.test(host) ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    throw new Error('Private or loopback imageUrl hosts are blocked for security.');
+  }
+
+  return parsed;
+}
+
+function normalizeVisionMimeType(rawContentType: string | null): string | null {
+  if (!rawContentType) return null;
+  const mime = rawContentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!SUPPORTED_VISION_MIME_TYPES.has(mime)) return null;
+  return mime === 'image/jpg' ? 'image/jpeg' : mime;
+}
+
+function parseStructuredVisionJson(rawText: string): {
+  detectedIssues: string[];
+  suggestedCategory: string | null;
+} {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      detectedIssues?: unknown;
+      suggestedCategory?: unknown;
+    };
+    const detectedIssues = Array.isArray(parsed.detectedIssues)
+      ? parsed.detectedIssues
+          .map((item) => String(item).trim())
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+    const suggestedCategory =
+      typeof parsed.suggestedCategory === 'string' && parsed.suggestedCategory.trim()
+        ? parsed.suggestedCategory.trim()
+        : null;
+
+    if (detectedIssues.length > 0 || suggestedCategory !== null) {
+      return { detectedIssues, suggestedCategory };
+    }
+  } catch {
+    // fall through to guarded text summary
+  }
+
+  return {
+    detectedIssues: rawText.trim() ? [rawText.trim().slice(0, 240)] : [],
+    suggestedCategory: null,
+  };
+}
+
 class DeterministicFallbackAIProvider implements AIProvider {
   public readonly name = 'SERPENTIS Deterministic Intelligence (Non-AI Fallback)';
 
@@ -114,35 +203,37 @@ class DeterministicFallbackAIProvider implements AIProvider {
   }
 
   async analyzeEnvironmentalImage(
-    _imageUrl: string,
-    description?: string,
+    imageUrl: string,
+    _description?: string,
   ): Promise<AIImageAnalysisResult> {
-    const text = (description || '').toLowerCase();
-    const detectedIssues: string[] = [];
-    let suggestedCategory: string | null = null;
-
-    if (text.includes('smoke') || text.includes('burn') || text.includes('fume')) {
-      detectedIssues.push('Possible smoke or open burning');
-      suggestedCategory = 'open-burning';
-    } else if (text.includes('water') || text.includes('flood') || text.includes('drain')) {
-      detectedIssues.push('Possible waterlogging or drainage blockage');
-      suggestedCategory = 'waterlogging';
-    } else if (text.includes('garbage') || text.includes('dump') || text.includes('waste')) {
-      detectedIssues.push('Possible solid waste / garbage accumulation');
-      suggestedCategory = 'garbage';
+    try {
+      validateVisionImageUrl(imageUrl);
+    } catch (error: unknown) {
+      const reason =
+        error instanceof Error ? error.message : 'Invalid image URL provided.';
+      return {
+        detectedIssues: [],
+        suggestedCategory: null,
+        confidenceNote: reason,
+        isVerifiedEvidence: false,
+        provider: this.name,
+        isAiGenerated: false,
+        analysisAvailable: false,
+        unavailableReason: reason,
+      };
     }
 
     return {
-      detectedIssues:
-        detectedIssues.length > 0
-          ? detectedIssues
-          : ['Manual moderator review required (vision AI provider not configured)'],
-      suggestedCategory,
+      detectedIssues: [],
+      suggestedCategory: null,
       confidenceNote:
-        'External vision AI credentials (OPENAI_API_KEY / GEMINI_API_KEY) are not configured. Automated image classification is unavailable; moderator verification is required.',
+        'Automated visual image recognition is unavailable because no external vision AI credentials (OPENAI_API_KEY / GEMINI_API_KEY) are configured. Moderator review is required; text descriptions are never treated as image analysis.',
       isVerifiedEvidence: false,
       provider: this.name,
       isAiGenerated: false,
+      analysisAvailable: false,
+      unavailableReason:
+        'No multimodal vision AI provider configured (AI_PROVIDER=none or missing key).',
     };
   }
 }
@@ -209,6 +300,7 @@ class OpenAIProvider implements AIProvider {
     imageUrl: string,
     description?: string,
   ): Promise<AIImageAnalysisResult> {
+    validateVisionImageUrl(imageUrl);
     const apiKey = process.env.OPENAI_API_KEY!;
     const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
@@ -221,13 +313,14 @@ class OpenAIProvider implements AIProvider {
       body: JSON.stringify({
         model,
         temperature: 0.1,
+        response_format: { type: 'json_object' },
         messages: [
           {
             role: 'user',
             content: [
               {
                 type: 'text',
-                text: `Classify visible environmental issues (garbage, smoke, waterlogging, pollution, drainage) in JSON with keys detectedIssues (string[]) and suggestedCategory (string|null). User note: ${description || 'none'}`,
+                text: `Classify ONLY visually observed environmental issues in the attached photo (garbage, smoke, waterlogging, pollution, drainage) as JSON with keys detectedIssues (string[]) and suggestedCategory (string|null). User note for context only: ${description || 'none'}`,
               },
               { type: 'image_url', image_url: { url: imageUrl } },
             ],
@@ -240,15 +333,17 @@ class OpenAIProvider implements AIProvider {
     if (!response.ok) throw new Error(`OpenAI Vision HTTP ${response.status}`);
     const json = (await response.json()) as any;
     const text = String(json.choices?.[0]?.message?.content || '');
+    const parsed = parseStructuredVisionJson(text);
 
     return {
-      detectedIssues: [text.slice(0, 240)],
-      suggestedCategory: null,
+      detectedIssues: parsed.detectedIssues,
+      suggestedCategory: parsed.suggestedCategory,
       confidenceNote:
         'AI visual assessment is assistive only and does not verify or confirm a complaint.',
       isVerifiedEvidence: false,
       provider: `${this.name} (${model})`,
       isAiGenerated: true,
+      analysisAvailable: true,
     };
   }
 }
@@ -298,13 +393,100 @@ class GeminiAIProvider implements AIProvider {
   }
 
   async analyzeEnvironmentalImage(
-    _imageUrl: string,
+    imageUrl: string,
     description?: string,
   ): Promise<AIImageAnalysisResult> {
-    return new DeterministicFallbackAIProvider().analyzeEnvironmentalImage(
-      _imageUrl,
-      description,
+    const parsedUrl = validateVisionImageUrl(imageUrl);
+    const apiKey = process.env.GEMINI_API_KEY!;
+    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+
+    const imageResponse = await fetch(parsedUrl.toString(), {
+      method: 'GET',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!imageResponse.ok) {
+      throw new Error(
+        `Unable to retrieve target image for Gemini analysis (HTTP ${imageResponse.status}).`,
+      );
+    }
+
+    const mimeType = normalizeVisionMimeType(
+      imageResponse.headers.get('content-type'),
     );
+    if (!mimeType) {
+      throw new Error(
+        'Unsupported image MIME type. Only JPEG, PNG, WEBP, HEIC, or HEIF images are supported for visual analysis.',
+      );
+    }
+
+    const contentLengthHeader = Number(
+      imageResponse.headers.get('content-length') || '0',
+    );
+    if (contentLengthHeader > MAX_VISION_IMAGE_BYTES) {
+      throw new Error('Target image exceeds the 5 MB limit for visual analysis.');
+    }
+
+    const imageBuffer = await imageResponse.arrayBuffer();
+    if (imageBuffer.byteLength === 0) {
+      throw new Error('Target image body is empty.');
+    }
+    if (imageBuffer.byteLength > MAX_VISION_IMAGE_BYTES) {
+      throw new Error('Target image exceeds the 5 MB limit for visual analysis.');
+    }
+
+    const base64Image = Buffer.from(imageBuffer).toString('base64');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+    const prompt = `Analyze ONLY the attached photograph for environmental or civic issues (e.g. garbage, open-burning, smoke, waterlogging, drainage-blockage, water-contamination, air-pollution). Return JSON strictly with keys "detectedIssues" (string[]) and "suggestedCategory" (string or null). User note for context only (never treat text alone as image proof): ${description || 'none'}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: base64Image,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Gemini Vision HTTP ${response.status}`);
+    }
+    const json = (await response.json()) as any;
+    const rawText = String(
+      json.candidates?.[0]?.content?.parts?.[0]?.text || '',
+    ).trim();
+    if (!rawText) {
+      throw new Error('Empty Gemini vision response.');
+    }
+
+    const parsed = parseStructuredVisionJson(rawText);
+
+    return {
+      detectedIssues: parsed.detectedIssues,
+      suggestedCategory: parsed.suggestedCategory,
+      confidenceNote:
+        'AI visual assessment is assistive only and does not verify or confirm a complaint.',
+      isVerifiedEvidence: false,
+      provider: `${this.name} (${model})`,
+      isAiGenerated: true,
+      analysisAvailable: true,
+    };
   }
 }
 
@@ -460,8 +642,21 @@ export class CityIntelligenceAIService {
     const provider = this.getActiveProvider();
     try {
       return await provider.analyzeEnvironmentalImage(imageUrl, description);
-    } catch {
-      return this.fallback.analyzeEnvironmentalImage(imageUrl, description);
+    } catch (error: unknown) {
+      const reason =
+        error instanceof Error
+          ? error.message
+          : 'Visual analysis provider request failed.';
+      return {
+        detectedIssues: [],
+        suggestedCategory: null,
+        confidenceNote: `Visual image analysis failed safely (${reason}). Moderator review is required.`,
+        isVerifiedEvidence: false as const,
+        provider: provider.name,
+        isAiGenerated: false,
+        analysisAvailable: false,
+        unavailableReason: reason,
+      };
     }
   }
 }
