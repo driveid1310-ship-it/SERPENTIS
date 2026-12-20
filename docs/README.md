@@ -46,6 +46,7 @@ All technical, architecture, security, deployment, testing, project reconstructi
 - [PRE_MERGE_READINESS_REPORT.md](git/PRE_MERGE_READINESS_REPORT.md)
 
 ## 7. Project Engineering Reports (`docs/project/`)
+- [FINAL_PROJECT_AUDIT.md](FINAL_PROJECT_AUDIT.md)
 - [SERPENTIS_AUTONOMOUS_RECONSTRUCTION_REPORT.md](project/SERPENTIS_AUTONOMOUS_RECONSTRUCTION_REPORT.md)
 
 ## 8. Historical Archive (`docs/archive/`)

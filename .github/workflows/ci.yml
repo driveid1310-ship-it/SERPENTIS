@@ -73,11 +73,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure sensitive files are not tracked
+      - name: Ensure sensitive or unintended root files are not tracked
         run: |
-          TRACKED_SECRETS=$(git ls-files | grep -E '(\.env($|\.)|\.keystore$|\.jks$|\.p12$|\.pem$|\.key$|keystore\.properties$|local\.properties$|google-services\.json$|service-account.*\.json$)' | grep -vE '(\.env\.example$|keystore\.properties\.example$|mobile/android/app/debug\.keystore$|mobile/ios/\.xcode\.env$)' || true)
+          TRACKED_SECRETS=$(git ls-files | grep -E '(^package-lock\.json$|\.env($|\.)|\.keystore$|\.jks$|\.p12$|\.pem$|\.key$|keystore\.properties$|local\.properties$|google-services\.json$|service-account.*\.json$)' | grep -vE '(\.env\.example$|keystore\.properties\.example$|mobile/android/app/debug\.keystore$|mobile/ios/\.xcode\.env$)' || true)
           if [ -n "$TRACKED_SECRETS" ]; then
-            echo "Forbidden sensitive or local config files are tracked:"
+            echo "Forbidden sensitive or unintended local config files are tracked:"
             echo "$TRACKED_SECRETS"
             exit 1
           fi

@@ -24,7 +24,7 @@ Previously, `mobile/src/config/env.ts` hardcoded `DEV_LAN_IP = '192.168.0.103'` 
 Phase 2 replaces this with a zero-dependency native configuration bridge:
 1. **`mobile/android/app/build.gradle`**:
    - Enables `buildFeatures { buildConfig true }`.
-   - Reads `SERPENTIS_API_URL` Gradle property or `SERPENTIS_API_BASE_URL` / `SERPENTIS_API_URL` environment variable into `BuildConfig.API_BASE_URL`.
+   - Reads explicit `SERPENTIS_API_URL` / `SERPENTIS_API_BASE_URL` for Debug builds (defaulting to `""` so JS `DEV_TARGET = 'emulator'` resolves cleanly to `http://10.0.2.2:5000/api` instead of silently contacting Render) and defaults Release builds to `https://serpentis-api.onrender.com/api` unless overridden.
    - Enforces `usesCleartextTraffic: "false"` in `buildTypes.release`.
 2. **`SerpentisConfigModule.kt` & `SerpentisConfigPackage.kt`**:
    - Exposes `NativeModules.SerpentisConfig` (`API_BASE_URL`, `BUILD_TYPE`, `IS_DEBUG`) synchronously via `getConstants()`.
@@ -59,7 +59,7 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
 ## 4. Credential Inventory for Live Production (Never Bundled in Mobile)
 
 All external API keys reside strictly on the Node.js server (`server/.env` / platform secret manager):
-- **Core Auth & DB:** `MONGO_URI`, `JWT_SECRET`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`
+- **Core Auth, Proxy & DB:** `MONGO_URI`, `JWT_SECRET`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`, `TRUST_PROXY` (`false` locally; `1` behind Render/Cloudflare)
 - **SMTP Email:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
 - **Cloudinary Media:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Environmental Feeds:** `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_API_KEY`, `IMD_JWT_TOKEN`
