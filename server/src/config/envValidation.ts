@@ -34,7 +34,39 @@ export function isPlaceholderSecret(value: string | undefined): boolean {
   if (!trimmed) return true;
   if (KNOWN_PLACEHOLDER_SECRETS.has(trimmed.toLowerCase())) return true;
   if (trimmed.toLowerCase().startsWith('replace_with_')) return true;
+  if (/^<.*>$/.test(trimmed)) return true;
   return false;
+}
+
+export function isPasswordResetSecretConfigured(): boolean {
+  const resetSecret = process.env.PASSWORD_RESET_SECRET;
+  if (!resetSecret) return false;
+  if (isPlaceholderSecret(resetSecret)) return false;
+  return Buffer.byteLength(resetSecret, 'utf8') >= 32;
+}
+
+export function getMissingOrInvalidSmtpVariables(): string[] {
+  const invalid: string[] = [];
+  const host = process.env.SMTP_HOST?.trim();
+  const rawPort = process.env.SMTP_PORT?.trim();
+  const port = Number(rawPort);
+  const secure = process.env.SMTP_SECURE?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const password = process.env.SMTP_PASSWORD;
+  const from = process.env.SMTP_FROM?.trim();
+
+  if (!host) invalid.push('SMTP_HOST');
+  if (!rawPort || !Number.isInteger(port) || port < 1 || port > 65535) {
+    invalid.push('SMTP_PORT');
+  }
+  if (secure !== 'true' && secure !== 'false') {
+    invalid.push('SMTP_SECURE');
+  }
+  if (!user) invalid.push('SMTP_USER');
+  if (!password || !password.trim()) invalid.push('SMTP_PASSWORD');
+  if (!from) invalid.push('SMTP_FROM');
+
+  return invalid;
 }
 
 export function validateServerEnvironment(): EnvValidationResult {
@@ -72,8 +104,7 @@ export function validateServerEnvironment(): EnvValidationResult {
     }
   }
 
-  const resetSecret = process.env.PASSWORD_RESET_SECRET?.trim();
-  if (!resetSecret || isPlaceholderSecret(resetSecret) || Buffer.byteLength(resetSecret, 'utf8') < 32) {
+  if (!isPasswordResetSecretConfigured()) {
     const msg =
       'PASSWORD_RESET_SECRET is missing, placeholder, or <32 bytes (password reset OTP flows will return 503).';
     if (isProd) {
@@ -88,12 +119,11 @@ export function validateServerEnvironment(): EnvValidationResult {
   }
 
   if (isProd) {
-    const hasSmtp =
-      Boolean(process.env.SMTP_HOST?.trim()) &&
-      Boolean(process.env.SMTP_USER?.trim()) &&
-      Boolean(process.env.SMTP_PASSWORD?.trim());
-    if (!hasSmtp) {
-      warnings.push('SMTP credentials are not configured; password reset emails will fail.');
+    const invalidSmtpVars = getMissingOrInvalidSmtpVariables();
+    if (invalidSmtpVars.length > 0) {
+      warnings.push(
+        `SMTP configuration is missing or invalid (${invalidSmtpVars.join(', ')}); password reset emails will fail with 503.`,
+      );
     }
 
     const hasCloudinary = isCloudinaryConfigured();

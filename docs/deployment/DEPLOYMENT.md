@@ -33,8 +33,13 @@ Expected `200 OK` JSON fields from `/health` (`server/src/app.ts`):
 - `status`: `"ok"`
 - `timestamp`: ISO-8601 server timestamp
 - `database.state`: `"connected"` when Mongoose has an active MongoDB / MongoDB Atlas connection
-- `providers`: availability status for `weather`, `airQuality`, `ai`, and `imageUpload` (`{ provider: "cloudinary", configured: boolean }`)
+- `providers`: availability status for `weather`, `airQuality`, `ai`, `imageUpload` (`{ provider: "cloudinary", configured: boolean }`), and `email` (`{ provider: "smtp", configured: boolean, passwordResetSecretConfigured: boolean, ready: boolean, liveConnectivityVerified: false, verificationMode: "configuration-only" }`)
 - `cache`: in-memory TTL cache statistics from `EnvironmentalCacheService`
+
+### Configuration Readiness vs. Live SMTP Verification
+
+- **`GET /health` (`providers.email`):** Reports configuration readiness synchronously (`configured`, `passwordResetSecretConfigured`, `ready`) without opening network sockets (`liveConnectivityVerified: false`, `verificationMode: "configuration-only"`). A temporary Gmail outage never marks `/health` unhealthy, and no hostnames, usernames, passwords, or secrets are exposed.
+- **`POST /api/admin/diagnostics/smtp/verify`:** Protected diagnostic endpoint restricted strictly to authenticated **`admin`** users (`authMiddleware` + `authorizeRoles("admin")`; unauthenticated calls return `401`, `citizen` and `moderator` roles receive `403`, and rate-limiting enforces `10` checks per 15 minutes). Triggers `verifyEmailTransport()` (`transporter.verify()`) without sending any email or OTP and returns sanitized connectivity/authentication state (`200` with `status: "verified"`, or `503` with `unconfigured`, `auth_failed`, `timeout`, or `connection_failed`).
 
 ---
 
@@ -167,9 +172,9 @@ Be aware of the following active deployment limitations:
 1. **Hosted Render Hibernation & Cloudflare Edge Challenge:**
    - Render Free instances spin down after inactivity, and external health probes on December 19, 2026 observed `HTTP 429` (`x-render-routing: hibernate-rate-limited`) on `/health` and Cloudflare Managed Challenge (`cf-mitigated: challenge`) on `/`.
    - Upgrading to an always-on Render tier or tuning Cloudflare WAF rules / custom domain routing is required for reliable remote mobile connectivity.
-2. **SMTP Is Not Configured:**
-   - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` are not yet provisioned on the live deployment.
-   - As a result, password-reset email delivery is unavailable and reset requests fail closed with HTTP `503` (`EmailConfigurationError` in `server/src/services/emailService.ts`).
+2. **SMTP Is Not Configured on Live Render Host:**
+   - All six SMTP variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) and a `>= 32`-byte `PASSWORD_RESET_SECRET` are checked on startup (`validateServerEnvironment()`) and reflected cleanly in `GET /health` (`providers.email.configured` / `providers.email.ready`) without blocking startup for unrelated features.
+   - Live Render does not yet have SMTP credentials provisioned; password-reset requests fail closed with HTTP `503` (`EmailConfigurationError` in `server/src/services/emailService.ts`) until all six variables and `PASSWORD_RESET_SECRET` are set in Render's environment dashboard and verified via an admin `POST /api/admin/diagnostics/smtp/verify` probe.
 3. **Cloudinary Is Not Configured:**
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` are not yet provisioned on the live deployment.
    - Uploading new report photos (`server/src/controllers/reportImageController.ts`) returns HTTP `503` (`IMAGE_UPLOAD_UNCONFIGURED`, surfaced cleanly on mobile and in `/health` `providers.imageUpload.configured`), while text-only civic reports and existing records continue working normally.
@@ -188,6 +193,6 @@ Be aware of the following active deployment limitations:
 | **Render startup fails with `CORS_ORIGIN must not be "*"` or `JWT_SECRET` error** | `NODE_ENV=production` triggers strict validation in `envValidation.ts` | Set `JWT_SECRET` and `PASSWORD_RESET_SECRET` to non-placeholder strings `>= 32` bytes, and set `CORS_ORIGIN` to explicit comma-separated origins instead of `*` |
 | **`MongoServerSelectionError` / startup exit code `1`** | Invalid `MONGO_URI` or MongoDB Atlas Network Access blocking Render egress | Verify `MONGO_URI` syntax (`mongodb+srv://...`), database user permissions, and Atlas Network Access rules |
 | **Mobile app shows `"SERPENTIS Configuration Required"`** | Release APK/AAB built without valid public `https://` `SERPENTIS_API_URL` | Rebuild release with `-PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api` (must be public `https://`) |
-| **Password reset returns HTTP `503`** | Missing/short `PASSWORD_RESET_SECRET` or unconfigured `SMTP_*` variables (`emailService.ts`) | Provision valid `SMTP_*` credentials and a 32+ byte `PASSWORD_RESET_SECRET` on the backend host |
+| **Password reset returns HTTP `503`** | Missing/short `PASSWORD_RESET_SECRET` or incomplete/invalid `SMTP_*` variables (`emailService.ts`) | Provision all six valid `SMTP_*` settings and a 32+ byte non-placeholder `PASSWORD_RESET_SECRET` on the backend host, check `/health` `providers.email.ready`, and verify live auth via admin `POST /api/admin/diagnostics/smtp/verify` |
 | **Report photo upload returns HTTP `503` (`IMAGE_UPLOAD_UNCONFIGURED`)** | Missing or placeholder `CLOUDINARY_*` credentials (`cloudinary.ts`) | Provision valid `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` on Render (`GET /health` reports `providers.imageUpload.configured`; JPEG/PNG/WebP accepted) |
 | **Socket.IO chat fails to connect** | Missing JWT token or `CORS_ORIGIN` mismatch (`server/src/socket.ts`) | Confirm user is authenticated (`socket.handshake.auth.token` present) and `API_BASE_URL` uses `https://` without an extra trailing slash after `/api` |

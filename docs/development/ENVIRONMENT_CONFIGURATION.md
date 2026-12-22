@@ -49,8 +49,8 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
   - In `NODE_ENV=production`: `JWT_SECRET` shorter than 32 bytes or matching known placeholders (`replace_with_*`, `changeme`, `secret`, `your_jwt_secret`, `serpentis-secret`)
   - In `NODE_ENV=production`: `CORS_ORIGIN` empty or `'*'` (applied uniformly to both Express in `app.ts` and Socket.IO in `socket.ts` via `getCorsOrigins()`)
 - **Non-fatal warnings:**
-  - Missing/short `PASSWORD_RESET_SECRET` (OTP password reset endpoints fail closed with HTTP `503`)
-  - Missing SMTP credentials or Cloudinary credentials in production
+  - Missing/short/placeholder `PASSWORD_RESET_SECRET` (OTP password reset endpoints fail closed with HTTP `503`, reflected cleanly in `/health` `providers.email.passwordResetSecretConfigured`)
+  - Missing or invalid SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) or Cloudinary credentials in production (reflected safely without secrets in `/health` `providers.email` and `providers.imageUpload`, while active SMTP connectivity checks require admin `POST /api/admin/diagnostics/smtp/verify`)
   - `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true` enabled in production
   - Production `MONGO_URI` pointing to `localhost` / `127.0.0.1`
 
