@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import { authMiddleware } from "../middleware/authMiddleware.js";
 import { adminMiddleware } from "../middleware/adminMiddleware.js";
+import { createRateLimiter } from "../middleware/rateLimitMiddleware.js";
 import { deletePlace } from "../controllers/placeController.js";
 
 import { deleteService } from "../controllers/publicServiceController.js";
@@ -10,6 +11,7 @@ import {
   getAllUsers,
   getAllReports,
   deleteReport,
+  verifySmtpDiagnostics,
 } from "../controllers/adminController.js";
 
 import {
@@ -17,6 +19,12 @@ import {
 } from "../controllers/reportController.js";
 
 const router = Router();
+const smtpVerifyLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keyPrefix: "admin-smtp-verify",
+  message: "Too many SMTP verification requests. Please wait before trying again.",
+});
 
 // Protect all admin routes
 router.use(authMiddleware);
@@ -44,6 +52,13 @@ router.put(
 router.delete(
   "/reports/:id",
   deleteReport,
+);
+
+// Protected SMTP live connectivity & auth diagnostics (does not send email)
+router.post(
+  "/diagnostics/smtp/verify",
+  smtpVerifyLimiter,
+  verifySmtpDiagnostics,
 );
 
 export default router;

@@ -20,6 +20,7 @@ import {
 } from './middleware/rateLimitMiddleware.js';
 import { getCorsOrigins } from './config/envValidation.js';
 import { isCloudinaryConfigured } from './config/cloudinary.js';
+import { getEmailConfigurationStatus } from './services/emailService.js';
 import { weatherService } from './services/weather/WeatherService.js';
 import { airQualityService } from './services/air-quality/AirQualityService.js';
 import { cityIntelligenceAIService } from './services/ai/CityIntelligenceAIService.js';
@@ -159,6 +160,7 @@ app.get('/health', (_req: Request, res: Response) => {
         provider: 'cloudinary',
         configured: isCloudinaryConfigured(),
       },
+      email: getEmailConfigurationStatus(),
     },
     cache: environmentalCache.getStats(),
   });

@@ -15,7 +15,7 @@ import type {
 
 export interface AlertEvaluationInput {
   location: LocationContext;
-  weather: WeatherDataResult;
+  weather: WeatherDataResult | null;
   airQuality: AirQualityDataResult;
   recentWaterloggingCount?: number | undefined;
 }
@@ -33,116 +33,143 @@ export class EnvironmentalAlertService {
     const expiresAt = new Date(now.getTime() + 6 * 60 * 60 * 1000).toISOString();
     const alerts: ProviderAlertItem[] = [];
 
-    const tempC = weather.current.temperatureC;
-    const heatIndexC = weather.current.heatIndexC;
-    const windKmh = weather.current.windSpeedKmh;
-    const uv = weather.current.uvIndex;
-    const code = weather.current.weatherCode;
-    const rainTodayMm = weather.daily7d[0]?.precipitationSumMm ?? weather.current.precipitationMm;
+    if (weather) {
+      const tempC = weather.current.temperatureC;
+      const heatIndexC = weather.current.heatIndexC;
+      const windKmh = weather.current.windSpeedKmh;
+      const uv = weather.current.uvIndex;
+      const code = weather.current.weatherCode;
+      const rainTodayMm =
+        weather.daily7d[0]?.precipitationSumMm ?? weather.current.precipitationMm;
 
-    // 1. Heatwave / Extreme Temperature
-    if (tempC >= 40 || (heatIndexC !== null && heatIndexC >= 42)) {
-      const severity: AlertSeverity = tempC >= 44 ? 'extreme' : 'severe';
-      alerts.push({
-        category: 'heatwave',
-        severity,
-        title: `Heat Stress Advisory in ${location.city} (${tempC.toFixed(1)}°C)`,
-        description: `Ambient temperature is ${tempC.toFixed(1)}°C${heatIndexC ? ` with a heat index of ${heatIndexC.toFixed(1)}°C` : ''}. Prolonged outdoor exposure increases heat-illness risk.`,
-        precautions: [
-          'Avoid direct sun exposure between 12:00 PM and 4:00 PM.',
-          'Stay hydrated with water, ORS, or buttermilk; avoid dehydrating drinks.',
-          'Wear lightweight, light-colored cotton clothing and check on elderly neighbors.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine (IMD Heat Criteria Reference)',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { temperatureC: tempC, heatIndexC },
-      });
-    } else if (tempC >= 37) {
-      alerts.push({
-        category: 'extreme-temperature',
-        severity: 'moderate',
-        title: `High Daytime Heat in ${location.city} (${tempC.toFixed(1)}°C)`,
-        description: `Temperatures have reached ${tempC.toFixed(1)}°C. Plan strenuous outdoor tasks for early morning or evening.`,
-        precautions: [
-          'Carry drinking water when commuting.',
-          'Take shaded breaks during outdoor work.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { temperatureC: tempC },
-      });
-    }
+      // 1. Heatwave / Extreme Temperature
+      if (tempC >= 40 || (heatIndexC !== null && heatIndexC >= 42)) {
+        const severity: AlertSeverity = tempC >= 44 ? 'extreme' : 'severe';
+        alerts.push({
+          category: 'heatwave',
+          severity,
+          title: `Heat Stress Advisory in ${location.city} (${tempC.toFixed(1)}°C)`,
+          description: `Ambient temperature is ${tempC.toFixed(1)}°C${heatIndexC ? ` with a heat index of ${heatIndexC.toFixed(1)}°C` : ''}. Prolonged outdoor exposure increases heat-illness risk.`,
+          precautions: [
+            'Avoid direct sun exposure between 12:00 PM and 4:00 PM.',
+            'Stay hydrated with water, ORS, or buttermilk; avoid dehydrating drinks.',
+            'Wear lightweight, light-colored cotton clothing and check on elderly neighbors.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine (IMD Heat Criteria Reference)',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: { temperatureC: tempC, heatIndexC },
+        });
+      } else if (tempC >= 37) {
+        alerts.push({
+          category: 'extreme-temperature',
+          severity: 'moderate',
+          title: `High Daytime Heat in ${location.city} (${tempC.toFixed(1)}°C)`,
+          description: `Temperatures have reached ${tempC.toFixed(1)}°C. Plan strenuous outdoor tasks for early morning or evening.`,
+          precautions: [
+            'Carry drinking water when commuting.',
+            'Take shaded breaks during outdoor work.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: { temperatureC: tempC },
+        });
+      }
 
-    // 2. Heavy Rainfall
-    if (rainTodayMm >= 64.5 || weather.current.precipitationMm >= 15) {
-      alerts.push({
-        category: 'heavy-rainfall',
-        severity: rainTodayMm >= 115.5 ? 'extreme' : 'severe',
-        title: `Heavy Rainfall Warning for ${location.city}`,
-        description: `Forecast/observed rainfall accumulation is ${rainTodayMm.toFixed(1)} mm. Low-lying roads and underpasses may experience waterlogging.`,
-        precautions: [
-          'Avoid flooded underpasses and waterlogged stretches.',
-          'Keep emergency contacts and power banks ready.',
-          'Report blocked storm drains via SERPENTIS Environmental Reporting.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine (IMD Heavy Rain Scale)',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { rainfallMm: rainTodayMm },
-      });
-    }
+      // 2. Heavy Rainfall
+      if (rainTodayMm >= 64.5 || weather.current.precipitationMm >= 15) {
+        alerts.push({
+          category: 'heavy-rainfall',
+          severity: rainTodayMm >= 115.5 ? 'extreme' : 'severe',
+          title: `Heavy Rainfall Warning for ${location.city}`,
+          description: `Forecast/observed rainfall accumulation is ${rainTodayMm.toFixed(1)} mm. Low-lying roads and underpasses may experience waterlogging.`,
+          precautions: [
+            'Avoid flooded underpasses and waterlogged stretches.',
+            'Keep emergency contacts and power banks ready.',
+            'Report blocked storm drains via SERPENTIS Environmental Reporting.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine (IMD Heavy Rain Scale)',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: { rainfallMm: rainTodayMm },
+        });
+      }
 
-    // 3. Thunderstorm / Lightning (WMO 95, 96, 99)
-    if (code === 95 || code === 96 || code === 99) {
-      alerts.push({
-        category: 'thunderstorm',
-        severity: code === 99 ? 'severe' : 'moderate',
-        title: `Thunderstorm Activity in ${location.city}`,
-        description: `Convective thunderstorm conditions (${weather.current.condition}) detected.`,
-        precautions: [
-          'Seek shelter indoors away from open fields, tall trees, and metal poles.',
-          'Unplug sensitive electronics during active lightning.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { weatherCode: code },
-      });
-    }
+      // 3. Thunderstorm / Lightning (WMO 95, 96, 99)
+      if (code === 95 || code === 96 || code === 99) {
+        alerts.push({
+          category: 'thunderstorm',
+          severity: code === 99 ? 'severe' : 'moderate',
+          title: `Thunderstorm Activity in ${location.city}`,
+          description: `Convective thunderstorm conditions (${weather.current.condition}) detected.`,
+          precautions: [
+            'Seek shelter indoors away from open fields, tall trees, and metal poles.',
+            'Unplug sensitive electronics during active lightning.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: { weatherCode: code },
+        });
+      }
 
-    // 4. Strong Winds
-    if (windKmh >= 40 || (weather.current.windGustsKmh ?? 0) >= 55) {
-      alerts.push({
-        category: 'strong-winds',
-        severity: windKmh >= 60 ? 'severe' : 'moderate',
-        title: `Strong Wind Advisory in ${location.city}`,
-        description: `Sustained winds at ${windKmh.toFixed(1)} km/h${weather.current.windGustsKmh ? ` (gusts up to ${weather.current.windGustsKmh.toFixed(1)} km/h)` : ''}.`,
-        precautions: [
-          'Secure loose rooftop items, tarpaulins, and signage.',
-          'Exercise caution near trees and overhead power lines.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { windSpeedKmh: windKmh, windGustsKmh: weather.current.windGustsKmh },
-      });
+      // 4. Strong Winds
+      if (windKmh >= 40 || (weather.current.windGustsKmh ?? 0) >= 55) {
+        alerts.push({
+          category: 'strong-winds',
+          severity: windKmh >= 60 ? 'severe' : 'moderate',
+          title: `Strong Wind Advisory in ${location.city}`,
+          description: `Sustained winds at ${windKmh.toFixed(1)} km/h${weather.current.windGustsKmh ? ` (gusts up to ${weather.current.windGustsKmh.toFixed(1)} km/h)` : ''}.`,
+          precautions: [
+            'Secure loose rooftop items, tarpaulins, and signage.',
+            'Exercise caution near trees and overhead power lines.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: {
+            windSpeedKmh: windKmh,
+            windGustsKmh: weather.current.windGustsKmh,
+          },
+        });
+      }
+
+      // 6. Extreme UV
+      if (uv !== null && uv >= 8) {
+        alerts.push({
+          category: 'extreme-uv',
+          severity: uv >= 11 ? 'severe' : 'moderate',
+          title: `High UV Radiation in ${location.city} (UV ${uv.toFixed(1)})`,
+          description: `UV Index is ${uv.toFixed(1)} (${uv >= 11 ? 'Extreme' : 'Very High'}). Unprotected skin can burn quickly.`,
+          precautions: [
+            'Use SPF 30+ sunscreen, UV-protective sunglasses, and a wide-brimmed hat.',
+            'Seek shade during midday solar peak.',
+          ],
+          provider: weather.provider,
+          source: 'SERPENTIS Threshold Engine',
+          verificationStatus: 'threshold-advisory',
+          issuedAt: now.toISOString(),
+          validFrom,
+          expiresAt,
+          metricsSnapshot: { uvIndex: uv },
+        });
+      }
     }
 
     // 5. Poor AQI (CPCB Poor >= 201, Very Poor >= 301, Severe >= 401)
@@ -173,27 +200,6 @@ export class EnvironmentalAlertService {
           dominantPollutant: airQuality.dominantPollutant,
           isOfficialAqi: airQuality.isOfficialAqi,
         },
-      });
-    }
-
-    // 6. Extreme UV
-    if (uv !== null && uv >= 8) {
-      alerts.push({
-        category: 'extreme-uv',
-        severity: uv >= 11 ? 'severe' : 'moderate',
-        title: `High UV Radiation in ${location.city} (UV ${uv.toFixed(1)})`,
-        description: `UV Index is ${uv.toFixed(1)} (${uv >= 11 ? 'Extreme' : 'Very High'}). Unprotected skin can burn quickly.`,
-        precautions: [
-          'Use SPF 30+ sunscreen, UV-protective sunglasses, and a wide-brimmed hat.',
-          'Seek shade during midday solar peak.',
-        ],
-        provider: weather.provider,
-        source: 'SERPENTIS Threshold Engine',
-        verificationStatus: 'threshold-advisory',
-        issuedAt: now.toISOString(),
-        validFrom,
-        expiresAt,
-        metricsSnapshot: { uvIndex: uv },
       });
     }
 

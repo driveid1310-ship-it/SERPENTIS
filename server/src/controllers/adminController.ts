@@ -2,6 +2,7 @@ import { type Request, type Response, type NextFunction } from 'express';
 import Report from '../models/Report.js';
 import User from '../models/User.js';
 import Comment from '../models/Comment.js';
+import { verifyEmailTransport } from '../services/emailService.js';
 export async function getDashboard(
   req: Request,
   res: Response,
@@ -132,6 +133,22 @@ export async function deleteReport(
     res.status(200).json({
       success: true,
       message: "Report deleted successfully.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function verifySmtpDiagnostics(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await verifyEmailTransport();
+    res.status(result.verified ? 200 : 503).json({
+      success: result.verified,
+      data: result,
     });
   } catch (error) {
     next(error);

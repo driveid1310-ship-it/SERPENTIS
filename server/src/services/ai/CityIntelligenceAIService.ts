@@ -126,7 +126,7 @@ class DeterministicFallbackAIProvider implements AIProvider {
     const parts: string[] = [];
     const sources: string[] = [];
 
-    if (weather) sources.push(`${weather.provider} (${weather.observationTimestamp})`);
+    if (weather?.current) sources.push(`${weather.provider} (${weather.observationTimestamp})`);
     if (aqi) sources.push(`${aqi.provider} (${aqi.observationTimestamp})`);
 
     if (q.includes('air') || q.includes('aqi') || q.includes('pollut') || q.includes('exercise') || q.includes('outdoor')) {
@@ -144,9 +144,10 @@ class DeterministicFallbackAIProvider implements AIProvider {
     }
 
     if (q.includes('rain') || q.includes('umbrella') || q.includes('weather') || q.includes('heat') || q.includes('temp')) {
-      if (weather) {
-        const rainProb = weather.daily7d[0]?.precipitationProbabilityMaxPct ?? 0;
-        const rainSum = weather.daily7d[0]?.precipitationSumMm ?? weather.current.precipitationMm;
+      if (weather?.current) {
+        const rainProb = weather.daily7d?.[0]?.precipitationProbabilityMaxPct ?? 0;
+        const rainSum =
+          weather.daily7d?.[0]?.precipitationSumMm ?? weather.current.precipitationMm;
         parts.push(
           `Current weather in ${req.location.name}: ${weather.current.temperatureC.toFixed(1)}°C (feels like ${weather.current.feelsLikeC.toFixed(1)}°C), ${weather.current.condition}, humidity ${weather.current.humidityPct}%, wind ${weather.current.windSpeedKmh.toFixed(1)} km/h. Today's rain probability is up to ${rainProb}% (${rainSum.toFixed(1)} mm expected).`,
         );
@@ -155,6 +156,10 @@ class DeterministicFallbackAIProvider implements AIProvider {
             'Heat precaution: Drink water regularly, wear light cotton clothing, and avoid midday sun between 12 PM and 4 PM.',
           );
         }
+      } else {
+        parts.push(
+          `Live weather telemetry for ${req.location.name} is temporarily unavailable. Check back shortly for temperature and rainfall updates.`,
+        );
       }
     }
 
@@ -184,7 +189,7 @@ class DeterministicFallbackAIProvider implements AIProvider {
 
     if (parts.length === 0) {
       parts.push(
-        `Summary for ${req.location.name}: Temperature ${weather ? `${weather.current.temperatureC.toFixed(1)}°C (${weather.current.condition})` : 'N/A'}, AQI ${aqi?.overallAqi ?? 'N/A'} (${aqi?.aqiCategory ?? 'Unavailable'}), Active alerts: ${alerts.length}.`,
+        `Summary for ${req.location.name}: Temperature ${weather?.current ? `${weather.current.temperatureC.toFixed(1)}°C (${weather.current.condition})` : 'N/A'}, AQI ${aqi?.overallAqi ?? 'N/A'} (${aqi?.aqiCategory ?? 'Unavailable'}), Active alerts: ${alerts.length}.`,
       );
       if (alerts.length > 0) {
         parts.push(`Active alert: ${alerts[0]!.title}.`);
@@ -513,7 +518,7 @@ export class CityIntelligenceAIService {
   async answerQuestion(
     question: string,
     location: LocationContext,
-    weather: WeatherDataResult,
+    weather: WeatherDataResult | null,
     airQuality: AirQualityDataResult,
     alerts: IEnvironmentalAlert[],
   ): Promise<AIAssistantResponse> {
@@ -550,13 +555,17 @@ export class CityIntelligenceAIService {
     }
 
     const contextSnapshot = {
-      weather: {
-        provider: weather.provider,
-        dataType: weather.dataType,
-        observationTimestamp: weather.observationTimestamp,
-        current: weather.current,
-        todayForecast: weather.daily7d[0] ?? null,
-      },
+      weatherAvailable: Boolean(weather),
+      weather: weather
+        ? {
+            provider: weather.provider,
+            dataType: weather.dataType,
+            observationTimestamp: weather.observationTimestamp,
+            current: weather.current,
+            todayForecast: weather.daily7d[0] ?? null,
+            daily7d: weather.daily7d,
+          }
+        : null,
       airQuality: {
         provider: airQuality.provider,
         dataType: airQuality.dataType,
@@ -590,7 +599,7 @@ export class CityIntelligenceAIService {
 
   async detectPatternsAndSummarize(
     location: LocationContext,
-    weather: WeatherDataResult,
+    weather: WeatherDataResult | null,
     airQuality: AirQualityDataResult,
     alerts: IEnvironmentalAlert[],
   ) {
@@ -619,7 +628,25 @@ export class CityIntelligenceAIService {
       recurringHotspots = [];
     }
 
-    const dailySummary = `${location.name} (${location.district}, ${location.state}): Currently ${weather.current.temperatureC.toFixed(1)}°C with ${weather.current.condition.toLowerCase()} and ${weather.current.humidityPct}% humidity. Air quality is ${airQuality.overallAqi !== null ? `${airQuality.overallAqi} (${airQuality.aqiCategory})` : 'unavailable'}. ${alerts.length} active advisory alert(s).`;
+    const weatherSummary = weather
+      ? `Currently ${weather.current.temperatureC.toFixed(1)}°C with ${weather.current.condition.toLowerCase()} and ${weather.current.humidityPct}% humidity.`
+      : 'Weather telemetry is currently unavailable.';
+
+    const dailySummary = `${location.name} (${location.district}, ${location.state}): ${weatherSummary} Air quality is ${airQuality.overallAqi !== null ? `${airQuality.overallAqi} (${airQuality.aqiCategory})` : 'unavailable'}. ${alerts.length} active advisory alert(s).`;
+
+    const sources: Array<{ name: string; timestamp: string; dataType: string }> = [];
+    if (weather) {
+      sources.push({
+        name: weather.provider,
+        timestamp: weather.observationTimestamp,
+        dataType: weather.dataType,
+      });
+    }
+    sources.push({
+      name: airQuality.provider,
+      timestamp: airQuality.observationTimestamp,
+      dataType: airQuality.dataType,
+    });
 
     return {
       location,
@@ -631,10 +658,7 @@ export class CityIntelligenceAIService {
         predictiveNote:
           'Experimental forecasting models remain inactive until sufficient multi-week validated local station training data is accumulated.',
       },
-      sources: [
-        { name: weather.provider, timestamp: weather.observationTimestamp, dataType: weather.dataType },
-        { name: airQuality.provider, timestamp: airQuality.observationTimestamp, dataType: airQuality.dataType },
-      ],
+      sources,
     };
   }
 

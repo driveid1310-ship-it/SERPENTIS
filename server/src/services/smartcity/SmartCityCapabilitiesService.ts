@@ -129,7 +129,20 @@ export class SmartCityCapabilitiesService {
     };
   }
 
-  getSolarPotential(location: LocationContext, weather: WeatherDataResult) {
+  getSolarPotential(location: LocationContext, weather: WeatherDataResult | null) {
+    if (!weather) {
+      return {
+        location,
+        currentSolarRadiationWm2: null,
+        daylightDurationHours: null,
+        cloudCoverPct: null,
+        currentRating: 'Unavailable',
+        provider: 'Weather Provider Unavailable',
+        available: false,
+        note: 'Solar irradiance measurement is currently unavailable because weather telemetry could not be retrieved.',
+      };
+    }
+
     const radWm2 = weather.current.solarRadiationWm2;
     const daylight = weather.current.daylightDurationHours;
     const cloudPct = weather.current.cloudCoverPct;
@@ -147,6 +160,7 @@ export class SmartCityCapabilitiesService {
       cloudCoverPct: cloudPct,
       currentRating: rating,
       provider: weather.provider,
+      available: true,
       note:
         radWm2 !== null
           ? 'Instantaneous shortwave solar radiation from weather model. Multi-year rooftop kWp sizing requires site-specific shading and tilt survey.'
