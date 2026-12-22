@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type { Asset } from 'react-native-image-picker';
+import { getApiErrorMessage } from '../config/axios';
 import {
   createReportRequest,
   getAllReportsRequest,
@@ -23,9 +24,17 @@ export class ReportServiceError extends Error {
 }
 
 export class ReportImageUploadError extends Error {
-  constructor(message: string) {
+  readonly code?: string;
+  readonly isUnavailable: boolean;
+
+  constructor(
+    message: string,
+    options: { code?: string; isUnavailable?: boolean } = {},
+  ) {
     super(message);
     this.name = 'ReportImageUploadError';
+    this.code = options.code;
+    this.isUnavailable = Boolean(options.isUnavailable);
   }
 }
 
@@ -41,12 +50,10 @@ function extractErrorMessage(error: unknown, fallback: string): string {
       return data.message;
     }
 
-    if (!error.response) {
-      return 'Unable to reach the server. Please check your connection and try again.';
-    }
+    return getApiErrorMessage(error, fallback);
   }
 
-  return fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
@@ -56,11 +63,29 @@ const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
   webp: 'image/webp',
 };
 
+const NORMALIZED_MIME_ALIASES: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+};
+
 const FILE_EXTENSION_BY_MIME_TYPE: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
 };
+
+function resolveAssetMimeType(asset: Asset): string | undefined {
+  const rawType = asset.type?.split(';')[0]?.trim().toLowerCase();
+  if (rawType) {
+    const normalized = NORMALIZED_MIME_ALIASES[rawType] ?? rawType;
+    if (FILE_EXTENSION_BY_MIME_TYPE[normalized]) {
+      return normalized;
+    }
+  }
+
+  const extension = asset.fileName?.split('.').pop()?.trim().toLowerCase();
+  return extension ? MIME_TYPE_BY_EXTENSION[extension] : undefined;
+}
 
 export async function uploadReportImage(asset: Asset): Promise<string> {
   if (!asset.uri) {
@@ -69,10 +94,7 @@ export async function uploadReportImage(asset: Asset): Promise<string> {
     );
   }
 
-  const extension = asset.fileName?.split('.').pop()?.toLowerCase();
-  const mimeType =
-    asset.type?.toLowerCase() ??
-    (extension ? MIME_TYPE_BY_EXTENSION[extension] : undefined);
+  const mimeType = resolveAssetMimeType(asset);
   const fileExtension = mimeType
     ? FILE_EXTENSION_BY_MIME_TYPE[mimeType]
     : undefined;
@@ -99,23 +121,33 @@ export async function uploadReportImage(asset: Asset): Promise<string> {
 
     if (
       typeof response.data.url !== 'string' ||
-      !/^https?:\/\//i.test(response.data.url)
+      !/^https?:\/\//i.test(response.data.url.trim())
     ) {
       throw new ReportImageUploadError(
         'The server returned an invalid image URL. Please try again.',
       );
     }
 
-    return response.data.url;
+    return response.data.url.trim();
   } catch (error) {
     if (error instanceof ReportImageUploadError) {
       throw error;
     }
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    const errData = axios.isAxiosError(error)
+      ? (error.response?.data as { code?: string; message?: string } | undefined)
+      : undefined;
+    const isUnavailable =
+      status === 503 || errData?.code === 'IMAGE_UPLOAD_UNCONFIGURED';
     throw new ReportImageUploadError(
       extractErrorMessage(
         error,
         'Unable to upload this photo. Please try again.',
       ),
+      {
+        code: errData?.code,
+        isUnavailable,
+      },
     );
   }
 }
@@ -199,6 +231,17 @@ export async function fetchNearbyReports(
   latitude: number,
   distanceMeters: number,
 ): Promise<Report[]> {
+  if (
+    !Number.isFinite(longitude) ||
+    !Number.isFinite(latitude) ||
+    longitude < -180 ||
+    longitude > 180 ||
+    latitude < -90 ||
+    latitude > 90
+  ) {
+    throw new ReportServiceError('Valid GPS coordinates are required.');
+  }
+
   try {
     const response = await getNearbyReportsRequest({
       lng: longitude,

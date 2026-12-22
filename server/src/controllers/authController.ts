@@ -374,7 +374,24 @@ export async function updateCurrentUser(
         res.status(400).json({ success: false, message: 'Profile picture must be a string URL.' });
         return;
       }
-      updates.profilePicture = profilePicture;
+      const trimmedPicture = profilePicture.trim();
+      if (trimmedPicture !== '') {
+        let isValidUrl = false;
+        try {
+          const parsed = new URL(trimmedPicture);
+          isValidUrl = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+        } catch {
+          isValidUrl = false;
+        }
+        if (!isValidUrl) {
+          res.status(400).json({
+            success: false,
+            message: 'Profile picture must be a valid HTTP(S) image URL.',
+          });
+          return;
+        }
+      }
+      updates.profilePicture = trimmedPicture;
     }
 
     const user = await User.findByIdAndUpdate(

@@ -1,13 +1,15 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   Pressable,
   Text,
   View,
   ActivityIndicator,
   StyleSheet,
-  StyleProp,
-  ViewStyle,
-  TextStyle,
+  type Insets,
+  type PressableStateCallbackType,
+  type StyleProp,
+  type ViewStyle,
+  type TextStyle,
 } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -16,69 +18,75 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
+import type { ThemeTokens } from '../../theme/themes';
 
-export type AppButtonVariant = 'primary' | 'secondary' | 'outline';
+export type AppButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'tertiary'
+  | 'ghost'
+  | 'danger'
+  | 'destructive';
+
+export type AppButtonSize = 'sm' | 'md' | 'lg';
 
 export interface AppButtonProps {
   label: string;
   onPress: () => void;
   variant?: AppButtonVariant;
+  size?: AppButtonSize;
   loading?: boolean;
+  loadingLabel?: string;
   disabled?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
   fullWidth?: boolean;
+  hitSlop?: Insets | number;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
   testID?: string;
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+function resolveCanonicalVariant(
+  variant: AppButtonVariant,
+): 'primary' | 'secondary' | 'outline' | 'tertiary' | 'danger' | 'destructive' {
+  if (variant === 'ghost') {
+    return 'tertiary';
+  }
+  return variant;
+}
+
 export default function AppButton({
   label,
   onPress,
   variant = 'primary',
+  size = 'md',
   loading = false,
+  loadingLabel,
   disabled = false,
   leftIcon,
   rightIcon,
   style,
   textStyle,
   fullWidth = true,
+  hitSlop,
+  accessibilityLabel,
+  accessibilityHint,
   testID,
 }: AppButtonProps) {
-  
   const { theme } = useTheme();
-  
-  const getStyles = () => StyleSheet.create({
-    base: {
-      borderRadius: theme.radius.md,
-      paddingVertical: theme.spacing.md,
-      paddingHorizontal: theme.spacing.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexDirection: 'row',
-    },
-    fullWidth: { width: '100%' },
-    primary: { backgroundColor: theme.colors.primary },
-    secondary: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
-    outline: { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.colors.primary },
-    disabled: { opacity: 0.5 },
-    content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-    iconLeft: { marginRight: theme.spacing.sm },
-    iconRight: { marginLeft: theme.spacing.sm },
-    labelBase: { fontSize: theme.typography.fontSizes.md, fontWeight: theme.typography.fontWeights.bold, letterSpacing: 1 },
-    labelPrimary: { color: theme.colors.background },
-    labelSecondary: { color: theme.colors.text },
-    labelOutline: { color: theme.colors.primary },
-    labelDisabled: { opacity: 0.9 },
-  });
-  const styles = getStyles();
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
-  
   const scale = useSharedValue(1);
+  const canonicalVariant = resolveCanonicalVariant(variant);
   const isInteractionDisabled = disabled || loading;
+  const resolvedHitSlop =
+    hitSlop ?? (size === 'sm' ? { top: 4, bottom: 4, left: 4, right: 4 } : undefined);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -88,14 +96,14 @@ export default function AppButton({
     if (isInteractionDisabled) {
       return;
     }
-    scale.value = withTiming(0.97, { duration: 90 });
+    scale.value = withTiming(0.975, { duration: 85 });
   }, [isInteractionDisabled, scale]);
 
   const handlePressOut = useCallback(() => {
     if (isInteractionDisabled) {
       return;
     }
-    scale.value = withSpring(1, { damping: 14, stiffness: 220 });
+    scale.value = withSpring(1, { damping: 15, stiffness: 240 });
   }, [isInteractionDisabled, scale]);
 
   const handlePress = useCallback(() => {
@@ -105,27 +113,14 @@ export default function AppButton({
     onPress();
   }, [isInteractionDisabled, onPress]);
 
-  const containerStyle: StyleProp<ViewStyle>[] = [
-    styles.base,
-    variant === 'primary' && styles.primary,
-    variant === 'secondary' && styles.secondary,
-    variant === 'outline' && styles.outline,
-    fullWidth && styles.fullWidth,
-    isInteractionDisabled && styles.disabled,
-    style,
-  ];
-
-  const labelStyle: StyleProp<TextStyle>[] = [
-    styles.labelBase,
-    variant === 'primary' && styles.labelPrimary,
-    variant === 'secondary' && styles.labelSecondary,
-    variant === 'outline' && styles.labelOutline,
-    isInteractionDisabled && styles.labelDisabled,
-    textStyle,
-  ];
-
   const indicatorColor =
-    variant === 'primary' ? theme.colors.background : theme.colors.accent;
+    canonicalVariant === 'primary'
+      ? theme.colors.onPrimary
+      : canonicalVariant === 'danger'
+        ? theme.colors.white
+        : canonicalVariant === 'destructive'
+          ? theme.colors.error
+          : theme.colors.primary;
 
   return (
     <AnimatedPressable
@@ -134,16 +129,53 @@ export default function AppButton({
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       disabled={isInteractionDisabled}
+      hitSlop={resolvedHitSlop}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isInteractionDisabled, busy: loading }}
-      style={[containerStyle, animatedStyle]}
+      style={({ pressed }: PressableStateCallbackType) => [
+        styles.base,
+        styles[`size_${size}`],
+        styles[canonicalVariant],
+        fullWidth && styles.fullWidth,
+        pressed && !isInteractionDisabled && styles.pressed,
+        pressed && !isInteractionDisabled && styles[`pressed_${canonicalVariant}`],
+        isInteractionDisabled && styles.disabled,
+        style,
+        animatedStyle,
+      ]}
     >
       {loading ? (
-        <ActivityIndicator color={indicatorColor} size="small" />
+        <View style={styles.content}>
+          <ActivityIndicator color={indicatorColor} size="small" />
+          {loadingLabel ? (
+            <Text
+              style={[
+                styles.labelBase,
+                styles[`labelSize_${size}`],
+                styles[`label_${canonicalVariant}`],
+                styles.loadingLabelText,
+                textStyle,
+              ]}
+              numberOfLines={1}
+            >
+              {loadingLabel}
+            </Text>
+          ) : null}
+        </View>
       ) : (
         <View style={styles.content}>
           {leftIcon ? <View style={styles.iconLeft}>{leftIcon}</View> : null}
-          <Text style={labelStyle} numberOfLines={1}>
+          <Text
+            style={[
+              styles.labelBase,
+              styles[`labelSize_${size}`],
+              styles[`label_${canonicalVariant}`],
+              textStyle,
+            ]}
+            numberOfLines={1}
+          >
             {label}
           </Text>
           {rightIcon ? <View style={styles.iconRight}>{rightIcon}</View> : null}
@@ -153,3 +185,134 @@ export default function AppButton({
   );
 }
 
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    base: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+      overflow: 'hidden',
+    },
+    size_sm: {
+      minHeight: 40,
+      paddingVertical: 9,
+      paddingHorizontal: 14,
+      borderRadius: 11,
+    },
+    size_md: {
+      minHeight: 48,
+      paddingVertical: 12,
+      paddingHorizontal: 18,
+      borderRadius: theme.radius.md,
+    },
+    size_lg: {
+      minHeight: 54,
+      paddingVertical: 14,
+      paddingHorizontal: 22,
+      borderRadius: theme.radius.lg,
+    },
+    fullWidth: {
+      width: '100%',
+    },
+    primary: {
+      backgroundColor: theme.colors.primary,
+      borderWidth: 1,
+      borderColor: theme.colors.primaryDark,
+      ...theme.shadows.sm,
+    },
+    secondary: {
+      backgroundColor: theme.colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+    },
+    outline: {
+      backgroundColor: theme.colors.primarySoft,
+      borderWidth: 1.25,
+      borderColor: theme.colors.primary + '88',
+    },
+    tertiary: {
+      backgroundColor: 'transparent',
+    },
+    danger: {
+      backgroundColor: theme.colors.error,
+      borderWidth: 1,
+      borderColor: theme.colors.error,
+      ...theme.shadows.sm,
+    },
+    destructive: {
+      backgroundColor: theme.colors.errorSoft,
+      borderWidth: 1.25,
+      borderColor: theme.colors.error + '70',
+    },
+    pressed: {
+      opacity: 0.9,
+    },
+    pressed_primary: {
+      backgroundColor: theme.colors.primaryDark,
+    },
+    pressed_secondary: {
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    pressed_outline: {
+      backgroundColor: theme.colors.primary + '26',
+    },
+    pressed_tertiary: {
+      backgroundColor: theme.colors.primarySoft,
+    },
+    pressed_danger: {
+      opacity: 0.85,
+    },
+    pressed_destructive: {
+      backgroundColor: theme.colors.error + '24',
+    },
+    disabled: {
+      opacity: 0.48,
+    },
+    content: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconLeft: {
+      marginRight: theme.spacing.sm,
+    },
+    iconRight: {
+      marginLeft: theme.spacing.sm,
+    },
+    loadingLabelText: {
+      marginLeft: theme.spacing.sm,
+    },
+    labelBase: {
+      fontWeight: theme.typography.fontWeights.semibold,
+      letterSpacing: 0.2,
+      flexShrink: 1,
+    },
+    labelSize_sm: {
+      fontSize: theme.typography.fontSizes.sm,
+    },
+    labelSize_md: {
+      fontSize: theme.typography.fontSizes.md,
+    },
+    labelSize_lg: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+    },
+    label_primary: {
+      color: theme.colors.onPrimary,
+    },
+    label_secondary: {
+      color: theme.colors.text,
+    },
+    label_outline: {
+      color: theme.colors.primary,
+    },
+    label_tertiary: {
+      color: theme.colors.primary,
+    },
+    label_danger: {
+      color: theme.colors.white,
+    },
+    label_destructive: {
+      color: theme.colors.error,
+    },
+  });

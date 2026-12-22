@@ -1,18 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
+import AppIcon from '../components/Icon/AppIcon';
+import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { listLocationsRequest } from '../api/environment';
 import type { CityCatalogItem } from '../types/environment';
@@ -21,7 +20,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'CitySelector'>;
 
 export default function CitySelectorScreen({ navigation }: Props) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity, setSelectedCity } = useCity();
 
   const [query, setQuery] = useState('');
@@ -72,103 +71,134 @@ export default function CitySelectorScreen({ navigation }: Props) {
         onBackPress={() => navigation.goBack()}
       />
 
-      <View style={styles.searchWrap}>
+      <View style={styles.contentWrap}>
         <AppInput
           placeholder="Search city, district, or state..."
           value={query}
           onChangeText={setQuery}
+          leftIcon={<AppIcon name="search" size="sm" color={theme.colors.textTertiary} />}
         />
-      </View>
 
-      <View style={styles.tabsRow}>
-        {(['all', 'pilot', 'state', 'national'] as const).map((s) => (
-          <Pressable
-            key={s}
-            onPress={() => setStage(s)}
-            style={[styles.tabPill, stage === s && styles.tabPillActive]}
-          >
-            <Text style={[styles.tabText, stage === s && styles.tabTextActive]}>
-              {s === 'all'
-                ? 'All India'
-                : s === 'pilot'
-                  ? 'Badlapur Pilot'
-                  : s === 'state'
-                    ? 'Maharashtra'
-                    : 'Pan-India'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        <View style={styles.tabsRow}>
+          {(['all', 'pilot', 'state', 'national'] as const).map((s) => (
+            <ChoiceChip
+              key={s}
+              label={
+                s === 'all'
+                  ? 'All India'
+                  : s === 'pilot'
+                    ? 'Badlapur Pilot'
+                    : s === 'state'
+                      ? 'Maharashtra'
+                      : 'Pan-India'
+              }
+              selected={stage === s}
+              onPress={() => setStage(s)}
+              size="sm"
+            />
+          ))}
+        </View>
 
-      {loading ? (
-        <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
-      ) : (
-        <View style={styles.listWrap}>
-          {cities.map((c) => {
-            const isSelected = c.slug === selectedCity.slug;
-            return (
-              <Pressable key={c.slug} onPress={() => handleSelect(c)}>
-                <AppCard style={[styles.cityCard, isSelected && styles.cityCardSelected]}>
+        {loading ? (
+          <SkeletonList count={4} />
+        ) : (
+          <View style={styles.listWrap}>
+            {cities.map((c) => {
+              const isSelected = c.slug === selectedCity.slug;
+              return (
+                <AppCard
+                  key={c.slug}
+                  onPress={() => handleSelect(c)}
+                  style={[styles.cityCard, isSelected && styles.cityCardSelected]}
+                >
                   <View style={styles.cityHeader}>
                     <View style={styles.cityTextWrap}>
-                      <Text style={styles.cityName}>{c.name}</Text>
+                      <View style={styles.cityTitleRow}>
+                        <Text style={styles.cityName}>{c.name}</Text>
+                        {isSelected ? (
+                          <AppIcon name="check-circle" size="sm" color={theme.colors.primary} />
+                        ) : null}
+                      </View>
                       <Text style={styles.cityHierarchy}>
                         {c.locality} • {c.district} Dist., {c.state}
                       </Text>
                     </View>
-                    <View style={styles.stageBadge}>
-                      <Text style={styles.stageText}>{c.expansionStage.toUpperCase()}</Text>
-                    </View>
+                    <StatusBadge
+                      label={c.expansionStage.toUpperCase()}
+                      tone={c.expansionStage === 'pilot' ? 'primary' : 'info'}
+                    />
                   </View>
-                  <Text style={styles.coverageText}>
-                    Coverage: Weather ✓ • Modeled AQI ✓ • Stations{' '}
-                    {c.coverage.airQualityStations ? '✓' : 'Modeled Fallback'}
-                  </Text>
+
+                  <View style={styles.coverageRow}>
+                    <StatusBadge label="Weather" tone="success" icon="check" />
+                    <StatusBadge label="Modeled AQI" tone="success" icon="check" />
+                    <StatusBadge
+                      label={c.coverage.airQualityStations ? 'Stations' : 'Modeled Fallback'}
+                      tone={c.coverage.airQualityStations ? 'primary' : 'neutral'}
+                      icon={c.coverage.airQualityStations ? 'check' : 'info'}
+                    />
+                  </View>
                 </AppCard>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+              );
+            })}
+          </View>
+        )}
+      </View>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
-    searchWrap: { paddingHorizontal: theme.spacing.md, marginBottom: theme.spacing.sm },
+    contentWrap: {
+      padding: theme.spacing.md,
+    },
     tabsRow: {
       flexDirection: 'row',
-      paddingHorizontal: theme.spacing.md,
       gap: 6,
       marginBottom: theme.spacing.md,
       flexWrap: 'wrap',
     },
-    tabPill: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
+    listWrap: {
+      gap: theme.spacing.sm,
+      paddingBottom: theme.spacing.xl,
     },
-    tabPillActive: { borderColor: theme.colors.primary, backgroundColor: theme.colors.primarySoft },
-    tabText: { fontSize: 12, color: theme.colors.textSecondary },
-    tabTextActive: { color: theme.colors.primary, fontWeight: 'bold' },
-    loader: { marginTop: theme.spacing.xl },
-    listWrap: { paddingHorizontal: theme.spacing.md, gap: 10, paddingBottom: theme.spacing.xxl },
-    cityCard: { padding: theme.spacing.md },
-    cityCardSelected: { borderWidth: 2, borderColor: theme.colors.primary },
-    cityHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-    cityTextWrap: { flex: 1, marginRight: 8 },
-    cityName: { fontSize: 16, fontWeight: 'bold', color: theme.colors.text },
-    cityHierarchy: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 2 },
-    stageBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 6,
+    cityCard: {
+      padding: theme.spacing.md,
+    },
+    cityCardSelected: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
       backgroundColor: theme.colors.primarySoft,
     },
-    stageText: { fontSize: 10, fontWeight: 'bold', color: theme.colors.primary },
-    coverageText: { fontSize: 11, color: theme.colors.textTertiary, marginTop: 8 },
+    cityHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      gap: theme.spacing.sm,
+    },
+    cityTextWrap: {
+      flex: 1,
+    },
+    cityTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    cityName: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    cityHierarchy: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    coverageRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: theme.spacing.sm,
+    },
   });

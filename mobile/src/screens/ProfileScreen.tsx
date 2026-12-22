@@ -1,12 +1,18 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Alert } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import AppButton from '../components/Button/AppButton';
+import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
+import ConfirmDialog from '../components/Dialog/ConfirmDialog';
+import SafeImage from '../components/Media/SafeImage';
+import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 
 type ProfileScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -17,52 +23,80 @@ interface ProfileScreenProps {
   navigation: ProfileScreenNavigationProp;
 }
 
-interface SettingsAction {
+interface ActionRowItem {
   key: string;
   label: string;
   description: string;
+  icon: AppIconName;
+  route: keyof RootStackParamList;
 }
 
-const SETTINGS_ACTIONS: SettingsAction[] = [
+const CIVIC_ACTIONS: ActionRowItem[] = [
+  {
+    key: 'leaderboard',
+    label: 'Leaderboard & Trust Score',
+    description: 'View your trust score and community rank',
+    icon: 'trophy',
+    route: 'Leaderboard',
+  },
+  {
+    key: 'contributions',
+    label: 'Contribution History',
+    description: 'View your reports and comments',
+    icon: 'file-text',
+    route: 'ContributionHistory',
+  },
+  {
+    key: 'badges',
+    label: 'Medals & Badges',
+    description: 'View your earned civic achievements',
+    icon: 'award',
+    route: 'Badges',
+  },
+];
+
+const SETTINGS_ACTIONS: ActionRowItem[] = [
   {
     key: 'theme',
     label: 'Appearance',
-    description: 'Change application theme',
+    description: 'Switch between Midnight & Daylight themes',
+    icon: 'palette',
+    route: 'Theme',
   },
   {
     key: 'edit-profile',
     label: 'Edit Profile',
-    description: 'Update your profile name',
+    description: 'Update your display name & photo',
+    icon: 'user',
+    route: 'EditProfile',
   },
-  
   {
     key: 'notification-preferences',
-    label: 'Notification Preferences',
-    description: 'Choose what you get notified about',
+    label: 'Notifications',
+    description: 'View alerts and system updates',
+    icon: 'bell',
+    route: 'Notifications',
   },
   {
     key: 'privacy-security',
     label: 'Privacy & Security',
     description: 'Password recovery and account access',
+    icon: 'lock',
+    route: 'PrivacySecurity',
   },
   {
     key: 'help-support',
     label: 'Help & Support',
     description: 'Guidance for using SERPENTIS',
+    icon: 'help-circle',
+    route: 'HelpSupport',
   },
 ];
 
 function formatMemberSince(isoDate: string | undefined): string {
-  if (!isoDate) {
-    return 'Unknown';
-  }
-
+  if (!isoDate) return 'Unknown';
   const parsed = new Date(isoDate);
-
-  if (Number.isNaN(parsed.getTime())) {
-    return 'Unknown';
-  }
-
+  if (Number.isNaN(parsed.getTime())) return 'Unknown';
   return parsed.toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'long',
@@ -71,12 +105,10 @@ function formatMemberSince(isoDate: string | undefined): string {
 
 export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { user, logout } = useAuth();
-  const [pendingNoticeLabel, setPendingNoticeLabel] = useState<string | null>(
-    null,
-  );
-  const [avatarError, setAvatarError] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const fullName = user?.fullName ?? 'Citizen';
   const email = user?.email ?? 'No email on file';
@@ -90,82 +122,51 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
     navigation.goBack();
   }, [navigation]);
 
-  const handleSettingsActionPress = useCallback((action: SettingsAction) => {
-    if (action.key === 'theme') {
-      navigation.navigate('Theme');
-      return;
+  const handleConfirmLogout = useCallback(async () => {
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      setLogoutDialogOpen(false);
+      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+    } catch {
+      Alert.alert(
+        'Unable to log out',
+        'Something went wrong. Please try again.',
+      );
+    } finally {
+      setIsLoggingOut(false);
     }
-
-    if (action.key === 'edit-profile') {
-      navigation.navigate('EditProfile');
-      return;
-    }
-
-    if (action.key === 'privacy-security') {
-      navigation.navigate('PrivacySecurity');
-      return;
-    }
-
-    if (action.key === 'help-support') {
-      navigation.navigate('HelpSupport');
-      return;
-    }
-
-    if (action.key === 'notification-preferences') {
-      navigation.navigate('Notifications');
-      return;
-    }
-
-    setPendingNoticeLabel(action.label);
-  }, [navigation]);
-
-  const handleLogoutPress = useCallback(() => {
-    Alert.alert('Log Out', 'Are you sure you want to log out?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Log Out',
-        style: 'destructive',
-        onPress: () => {
-          logout()
-            .then(() => {
-              navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-            })
-            .catch(() => {
-              Alert.alert(
-                'Unable to log out',
-                'Something went wrong. Please try again.',
-              );
-            });
-        },
-      },
-    ]);
   }, [logout, navigation]);
 
   return (
     <Screen scrollable keyboardAvoiding={false}>
       <Header title="Profile" onBackPress={handleBackPress} />
 
-      <View style={styles.section}>
+      <View style={styles.contentWrap}>
         <AppCard elevation="md" style={styles.identityCard}>
           <View style={styles.avatarCircle}>
-            {user?.profilePicture && !avatarError ? (
-              <Image
-                source={{ uri: user.profilePicture }}
-                style={styles.avatarImage}
-                onError={() => setAvatarError(true)}
-              />
-            ) : (
-              <Text style={styles.avatarInitial}>{initial}</Text>
-            )}
+            <SafeImage
+              uri={user?.profilePicture}
+              containerStyle={styles.avatarImage}
+              showLoading={false}
+              accessibilityLabel={`${fullName} profile photo`}
+              fallback={<Text style={styles.avatarInitial}>{initial}</Text>}
+            />
           </View>
           <Text style={styles.name}>{fullName}</Text>
           <Text style={styles.email}>{email}</Text>
+          <View style={styles.badgeWrap}>
+            <StatusBadge
+              label={`Trust Score: ${user?.trustScore ?? 0}/100`}
+              tone="primary"
+              icon="shield-check"
+              size="md"
+            />
+          </View>
         </AppCard>
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account Info</Text>
-        <AppCard elevation="sm">
+        <SectionHeader title="Account Info" style={styles.sectionHeader} />
+        <AppCard elevation="sm" style={styles.infoCard}>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Full Name</Text>
             <Text style={styles.infoValue} numberOfLines={1}>
@@ -185,55 +186,65 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             <Text style={styles.infoValue}>{memberSince}</Text>
           </View>
         </AppCard>
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Civic Activity</Text>
-        <AppCard elevation="sm" padded={false}>
-          <Pressable style={styles.settingsRow} onPress={() => navigation.navigate('Leaderboard')}>
-            <View style={styles.settingsRowText}>
-              <Text style={styles.settingsLabel}>Leaderboard & Trust Score</Text>
-              <Text style={styles.settingsDescription}>View your trust score and community rank</Text>
+        <SectionHeader title="Civic Activity" style={styles.sectionHeader} />
+        <AppCard elevation="sm" padded={false} style={styles.listCard}>
+          {CIVIC_ACTIONS.map((item, index) => (
+            <View key={item.key}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.rowPressed,
+                ]}
+                onPress={() => navigation.navigate(item.route as never)}
+              >
+                <View style={styles.rowIconBox}>
+                  <AppIcon name={item.icon} size="sm" color={theme.colors.primary} />
+                </View>
+                <View style={styles.settingsRowText}>
+                  <Text style={styles.settingsLabel}>{item.label}</Text>
+                  <Text style={styles.settingsDescription}>
+                    {item.description}
+                  </Text>
+                </View>
+                <AppIcon
+                  name="chevron-right"
+                  size="sm"
+                  color={theme.colors.textTertiary}
+                />
+              </Pressable>
+              {index < CIVIC_ACTIONS.length - 1 ? (
+                <View style={styles.settingsDivider} />
+              ) : null}
             </View>
-            <Text style={styles.settingsChevron}>{'\u203A'}</Text>
-          </Pressable>
-          <View style={styles.settingsDivider} />
-          
-          <Pressable style={styles.settingsRow} onPress={() => navigation.navigate('ContributionHistory')}>
-            <View style={styles.settingsRowText}>
-              <Text style={styles.settingsLabel}>Contribution History</Text>
-              <Text style={styles.settingsDescription}>View your reports and comments</Text>
-            </View>
-            <Text style={styles.settingsChevron}>{'\u203A'}</Text>
-          </Pressable>
-          <View style={styles.settingsDivider} />
-
-          <Pressable style={styles.settingsRow} onPress={() => navigation.navigate('Badges')}>
-            <View style={styles.settingsRowText}>
-              <Text style={styles.settingsLabel}>Medals & Badges</Text>
-              <Text style={styles.settingsDescription}>View your earned civic achievements</Text>
-            </View>
-            <Text style={styles.settingsChevron}>{'\u203A'}</Text>
-          </Pressable>
+          ))}
         </AppCard>
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Settings</Text>
-        <AppCard elevation="sm" padded={false}>
+        <SectionHeader title="Settings" style={styles.sectionHeader} />
+        <AppCard elevation="sm" padded={false} style={styles.listCard}>
           {SETTINGS_ACTIONS.map((action, index) => (
             <View key={action.key}>
               <Pressable
-                style={styles.settingsRow}
-                onPress={() => handleSettingsActionPress(action)}
+                style={({ pressed }) => [
+                  styles.settingsRow,
+                  pressed && styles.rowPressed,
+                ]}
+                onPress={() => navigation.navigate(action.route as never)}
               >
+                <View style={styles.rowIconBox}>
+                  <AppIcon name={action.icon} size="sm" color={theme.colors.primary} />
+                </View>
                 <View style={styles.settingsRowText}>
                   <Text style={styles.settingsLabel}>{action.label}</Text>
                   <Text style={styles.settingsDescription}>
                     {action.description}
                   </Text>
                 </View>
-                <Text style={styles.settingsChevron}>{'\u203A'}</Text>
+                <AppIcon
+                  name="chevron-right"
+                  size="sm"
+                  color={theme.colors.textTertiary}
+                />
               </Pressable>
               {index < SETTINGS_ACTIONS.length - 1 ? (
                 <View style={styles.settingsDivider} />
@@ -242,136 +253,145 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
           ))}
         </AppCard>
 
-        {pendingNoticeLabel ? (
-          <Text style={styles.noticeText}>
-            {pendingNoticeLabel} isn&apos;t connected yet in this build.
-          </Text>
-        ) : null}
+        <AppButton
+          label="Log Out"
+          onPress={() => setLogoutDialogOpen(true)}
+          variant="destructive"
+          size="md"
+          leftIcon={<AppIcon name="log-out" size="sm" color={theme.colors.error} />}
+          style={styles.logoutButton}
+        />
       </View>
 
-      <View style={[styles.section, styles.lastSection]}>
-        <Pressable style={styles.logoutButton} onPress={handleLogoutPress}>
-          <Text style={styles.logoutButtonText}>Log Out</Text>
-        </Pressable>
-      </View>
+      <ConfirmDialog
+        visible={logoutDialogOpen}
+        title="Log Out?"
+        message="You will need to sign in again to submit reports or access group chats."
+        icon="log-out"
+        confirmLabel="Log Out"
+        destructive
+        loading={isLoggingOut}
+        onConfirm={handleConfirmLogout}
+        onCancel={() => setLogoutDialogOpen(false)}
+      />
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  section: {
-    marginTop: theme.spacing.xl,
-  },
-  lastSection: {
-    marginBottom: theme.spacing.xl,
-  },
-  sectionTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.md,
-  },
-  identityCard: {
-    alignItems: 'center',
-  },
-  avatarCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.primarySoft,
-    marginBottom: theme.spacing.md,
-    overflow: 'hidden',
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarInitial: {
-    fontSize: theme.typography.h3,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
-  },
-  name: {
-    fontSize: theme.typography.fontSizes.lg,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  email: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: theme.spacing.sm,
-  },
-  infoLabel: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  infoValue: {
-    flex: 1,
-    marginLeft: theme.spacing.lg,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    textAlign: 'right',
-  },
-  infoDivider: {
-    height: 1,
-    backgroundColor: theme.colors.border,
-  },
-  settingsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-  },
-  settingsRowText: {
-    flex: 1,
-    marginRight: theme.spacing.md,
-  },
-  settingsLabel: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    marginBottom: 2,
-  },
-  settingsDescription: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-  },
-  settingsChevron: {
-    fontSize: theme.typography.fontSizes.xl,
-    color: theme.colors.placeholder,
-  },
-  settingsDivider: {
-    height: 1,
-    backgroundColor: theme.colors.border,
-    marginLeft: theme.spacing.lg,
-  },
-  noticeText: {
-    marginTop: theme.spacing.sm,
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.warning,
-    lineHeight: 16,
-  },
-  logoutButton: {
-    borderWidth: 1,
-    borderColor: theme.colors.error,
-    borderRadius: theme.radius.md,
-    paddingVertical: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutButtonText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    contentWrap: {
+      padding: theme.spacing.md,
+      paddingBottom: theme.spacing.xxl,
+    },
+    identityCard: {
+      alignItems: 'center',
+      padding: theme.spacing.lg,
+      marginBottom: theme.spacing.md,
+    },
+    avatarCircle: {
+      width: 78,
+      height: 78,
+      borderRadius: 39,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.colors.primarySoft,
+      borderWidth: 2,
+      borderColor: theme.colors.primary + '55',
+      marginBottom: theme.spacing.md,
+      overflow: 'hidden',
+    },
+    avatarImage: {
+      width: '100%',
+      height: '100%',
+    },
+    avatarInitial: {
+      fontSize: theme.typography.h2,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+    },
+    name: {
+      fontSize: theme.typography.fontSizes.lg,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    email: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+    },
+    badgeWrap: {
+      marginTop: theme.spacing.md,
+    },
+    sectionHeader: {
+      marginTop: theme.spacing.md,
+    },
+    infoCard: {
+      marginBottom: theme.spacing.sm,
+    },
+    infoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: theme.spacing.sm,
+    },
+    infoLabel: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+    },
+    infoValue: {
+      flex: 1,
+      marginLeft: theme.spacing.lg,
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      textAlign: 'right',
+    },
+    infoDivider: {
+      height: 1,
+      backgroundColor: theme.colors.border,
+    },
+    listCard: {
+      marginBottom: theme.spacing.sm,
+      overflow: 'hidden',
+    },
+    settingsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.md,
+      gap: theme.spacing.sm,
+    },
+    rowPressed: {
+      backgroundColor: theme.colors.surfaceElevated,
+    },
+    rowIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: theme.radius.sm,
+      backgroundColor: theme.colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    settingsRowText: {
+      flex: 1,
+    },
+    settingsLabel: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    settingsDescription: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    settingsDivider: {
+      height: 1,
+      backgroundColor: theme.colors.border,
+      marginLeft: 60,
+    },
+    logoutButton: {
+      marginTop: theme.spacing.lg,
+    },
+  });

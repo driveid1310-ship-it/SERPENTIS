@@ -1,34 +1,44 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, Alert, ScrollView } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
+import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
+import AppInput from '../components/Input/AppInput';
 import { useTheme } from '../context/ThemeContext';
-import { createGroupRequest } from '../api/groups';
+import type { ThemeTokens } from '../theme/themes';
+import { createGroupRequest, type Group } from '../api/groups';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateGroup'>;
 
+const PRESET_CATEGORIES = ['Civic', 'Climate', 'Safety', 'Heritage', 'Cleanliness'];
+
 export default function CreateGroupScreen({ navigation }: Props) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Civic');
   const [loading, setLoading] = useState(false);
-  const [createdGroup, setCreatedGroup] = useState<any>(null);
+  const [createdGroup, setCreatedGroup] = useState<Group | null>(null);
 
   const handleCreate = async () => {
     if (!name.trim() || !description.trim()) {
-      Alert.alert('Error', 'Please fill out all fields.');
+      Alert.alert('Missing Details', 'Please enter a group name and description.');
       return;
     }
 
     try {
       setLoading(true);
-      const newGroup = await createGroupRequest({ name: name.trim(), description: description.trim(), category });
+      const newGroup = await createGroupRequest({
+        name: name.trim(),
+        description: description.trim(),
+        category: category.trim() || 'Civic',
+      });
       setCreatedGroup(newGroup);
     } catch {
       Alert.alert('Error', 'Failed to create group.');
@@ -37,82 +47,99 @@ export default function CreateGroupScreen({ navigation }: Props) {
     }
   };
 
-  
   if (createdGroup) {
     return (
       <ResultView
         status="success"
-        title="GROUP CREATED"
-        description="Your community group has been successfully created."
+        title="Group Created"
+        description="Your community group is live and ready for neighborhood discussions."
         primaryAction={{
-          label: 'OPEN GROUP',
-          onPress: () => navigation.replace('GroupDetails', { groupId: createdGroup._id })
+          label: 'Open Group',
+          onPress: () =>
+            navigation.replace('GroupDetails', { groupId: createdGroup._id }),
         }}
         secondaryAction={{
-          label: 'DONE',
-          onPress: () => navigation.goBack()
+          label: 'Done',
+          onPress: () => navigation.goBack(),
         }}
       />
     );
   }
 
   return (
-    <Screen keyboardAvoiding>
-      <Header title="Create Group" onBackPress={() => navigation.goBack()} />
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Group Name</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g., Bandra Clean Up"
-            value={name}
-            onChangeText={setName}
-            placeholderTextColor={theme.colors.textSecondary}
-          />
+    <Screen scrollable keyboardAvoiding padded>
+      <Header
+        title="Create Group"
+        subtitle="Start a local civic or climate action group"
+        onBackPress={() => navigation.goBack()}
+      />
+
+      <AppCard style={styles.card}>
+        <AppInput
+          label="Group Name"
+          placeholder="e.g., Badlapur Clean Air Collective"
+          value={name}
+          onChangeText={setName}
+        />
+
+        <Text style={styles.chipLabel}>Category</Text>
+        <View style={styles.chipsRow}>
+          {PRESET_CATEGORIES.map((cat) => (
+            <ChoiceChip
+              key={cat}
+              label={cat}
+              selected={category === cat}
+              onPress={() => setCategory(cat)}
+              size="sm"
+            />
+          ))}
         </View>
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Category</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g., Civic, Heritage, Safety"
-            value={category}
-            onChangeText={setCategory}
-            placeholderTextColor={theme.colors.textSecondary}
-          />
-        </View>
+        <AppInput
+          label="Custom Category (Optional)"
+          placeholder="e.g., Civic, Heritage, Safety"
+          value={category}
+          onChangeText={setCategory}
+        />
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Description</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="What is this group about?"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-            placeholderTextColor={theme.colors.textSecondary}
-          />
-        </View>
+        <AppInput
+          label="Description"
+          placeholder="What will members coordinate or monitor together?"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          numberOfLines={4}
+        />
 
-        <AppButton label="Create Community" onPress={handleCreate} disabled={loading || !name || !description} />
-      </ScrollView>
+        <AppButton
+          label="Create Community Group"
+          loadingLabel="Creating Group..."
+          onPress={handleCreate}
+          loading={loading}
+          disabled={loading || !name.trim() || !description.trim()}
+          size="md"
+        />
+      </AppCard>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  content: { padding: theme.spacing.md, gap: theme.spacing.xl },
-  inputGroup: { gap: theme.spacing.sm },
-  label: { fontSize: theme.typography.fontSizes.sm, fontWeight: '600', color: theme.colors.text },
-  input: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-    color: theme.colors.text,
-  },
-  textArea: { minHeight: 100 },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    card: {
+      marginTop: theme.spacing.md,
+      padding: theme.spacing.lg,
+    },
+    chipLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+      marginBottom: 8,
+    },
+    chipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: theme.spacing.md,
+    },
+  });

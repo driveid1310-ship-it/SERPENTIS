@@ -24,7 +24,7 @@ Previously, `mobile/src/config/env.ts` hardcoded `DEV_LAN_IP = '192.168.0.103'` 
 Phase 2 replaces this with a zero-dependency native configuration bridge:
 1. **`mobile/android/app/build.gradle`**:
    - Enables `buildFeatures { buildConfig true }`.
-   - Reads `SERPENTIS_API_URL` Gradle property or `SERPENTIS_API_BASE_URL` / `SERPENTIS_API_URL` environment variable into `BuildConfig.API_BASE_URL`.
+   - Reads explicit `SERPENTIS_API_URL` / `SERPENTIS_API_BASE_URL` for Debug builds (defaulting to `""` so JS `DEV_TARGET = 'emulator'` resolves cleanly to `http://10.0.2.2:5000/api` instead of silently contacting Render) and defaults Release builds to `https://serpentis-api.onrender.com/api` unless overridden.
    - Enforces `usesCleartextTraffic: "false"` in `buildTypes.release`.
 2. **`SerpentisConfigModule.kt` & `SerpentisConfigPackage.kt`**:
    - Exposes `NativeModules.SerpentisConfig` (`API_BASE_URL`, `BUILD_TYPE`, `IS_DEBUG`) synchronously via `getConstants()`.
@@ -49,8 +49,8 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
   - In `NODE_ENV=production`: `JWT_SECRET` shorter than 32 bytes or matching known placeholders (`replace_with_*`, `changeme`, `secret`, `your_jwt_secret`, `serpentis-secret`)
   - In `NODE_ENV=production`: `CORS_ORIGIN` empty or `'*'` (applied uniformly to both Express in `app.ts` and Socket.IO in `socket.ts` via `getCorsOrigins()`)
 - **Non-fatal warnings:**
-  - Missing/short `PASSWORD_RESET_SECRET` (OTP password reset endpoints fail closed with HTTP `503`)
-  - Missing SMTP credentials or Cloudinary credentials in production
+  - Missing/short/placeholder `PASSWORD_RESET_SECRET` (OTP password reset endpoints fail closed with HTTP `503`, reflected cleanly in `/health` `providers.email.passwordResetSecretConfigured`)
+  - Missing or invalid SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) or Cloudinary credentials in production (reflected safely without secrets in `/health` `providers.email` and `providers.imageUpload`, while active SMTP connectivity checks require admin `POST /api/admin/diagnostics/smtp/verify`)
   - `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true` enabled in production
   - Production `MONGO_URI` pointing to `localhost` / `127.0.0.1`
 
@@ -58,8 +58,8 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
 
 ## 4. Credential Inventory for Live Production (Never Bundled in Mobile)
 
-All external API keys reside strictly on the Node.js server (`server/.env` locally or host secret manager on Render):
-- **Core Auth & DB:** `NODE_ENV`, `PORT`, `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`
+All external API keys reside strictly on the Node.js server (`server/.env` locally or platform secret manager on Render):
+- **Core Auth, Proxy & DB:** `NODE_ENV`, `PORT`, `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`, `TRUST_PROXY` (`false` locally; `1` behind Render/Cloudflare)
 - **SMTP Email (currently unconfigured on live Render deployment):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
 - **Cloudinary Media (currently unconfigured on live Render deployment):** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Environmental Feeds:** `OPEN_METEO_BASE_URL`, `OPEN_METEO_AQ_BASE_URL`, `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK`, `DATA_GOV_IN_API_KEY`, `DATA_GOV_IN_AQI_RESOURCE_ID`, `OPENAQ_API_BASE_URL`, `OPENAQ_API_KEY`, `IMD_API_BASE_URL`, `IMD_API_KEY`, `IMD_JWT_TOKEN`

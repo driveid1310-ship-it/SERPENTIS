@@ -1,12 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Alert,
   Linking,
-  ActivityIndicator,
 } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -15,8 +13,17 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
+import AppIcon from '../components/Icon/AppIcon';
+import ConfirmDialog from '../components/Dialog/ConfirmDialog';
+import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
+import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useSos } from '../hooks/useSos';
 import { useLocation } from '../hooks/useLocation';
 import { createSosAlert } from '../services/sosService';
@@ -38,9 +45,6 @@ interface EmergencyService {
   phoneNumber: string;
 }
 
-// Standard public emergency numbers (India). These are real, published
-// numbers — tapping a card genuinely opens the device dialer via the
-// core Linking API. Nothing here is fabricated.
 const EMERGENCY_SERVICES: EmergencyService[] = [
   {
     key: 'national-emergency',
@@ -75,7 +79,7 @@ const EMERGENCY_SERVICES: EmergencyService[] = [
   {
     key: 'child-helpline',
     label: 'Child Helpline',
-    description: 'Report child abuse or a child in distress',
+    description: 'Report child abuse or distress',
     phoneNumber: '1098',
   },
 ];
@@ -106,28 +110,17 @@ const DAY_MS = 24 * HOUR_MS;
 
 function formatRelativeTime(createdAt: string): string {
   const createdTimestamp = new Date(createdAt).getTime();
-
-  if (Number.isNaN(createdTimestamp)) {
-    return '';
-  }
-
+  if (Number.isNaN(createdTimestamp)) return '';
   const elapsedMs = Date.now() - createdTimestamp;
-
-  if (elapsedMs < MINUTE_MS) {
-    return 'Just now';
-  }
-  if (elapsedMs < HOUR_MS) {
-    return `${Math.floor(elapsedMs / MINUTE_MS)}m ago`;
-  }
-  if (elapsedMs < DAY_MS) {
-    return `${Math.floor(elapsedMs / HOUR_MS)}h ago`;
-  }
+  if (elapsedMs < MINUTE_MS) return 'Just now';
+  if (elapsedMs < HOUR_MS) return `${Math.floor(elapsedMs / MINUTE_MS)}m ago`;
+  if (elapsedMs < DAY_MS) return `${Math.floor(elapsedMs / HOUR_MS)}h ago`;
   return `${Math.floor(elapsedMs / DAY_MS)}d ago`;
 }
 
 export default function SosScreen({ navigation }: SosScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [emergencyType, setEmergencyType] = useState<SOSType>('other');
   const [message, setMessage] = useState('Emergency assistance requested.');
   const [sendError, setSendError] = useState<string | null>(null);
@@ -135,7 +128,9 @@ export default function SosScreen({ navigation }: SosScreenProps) {
   const [isSending, setIsSending] = useState(false);
   const [submitError, setSubmitError] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [dialTarget, setDialTarget] = useState<EmergencyService | null>(null);
   const isSendingRef = useRef(false);
+
   const {
     status: activeAlertsStatus,
     alerts: activeAlerts,
@@ -146,34 +141,26 @@ export default function SosScreen({ navigation }: SosScreenProps) {
     location,
     status: locationStatus,
     message: locationMessage,
+    canOpenSettings,
     requestLocation,
+    openLocationSettings,
   } = useLocation();
 
   const handleBackPress = useCallback(() => {
     navigation.goBack();
   }, [navigation]);
 
-  const handleCallPress = useCallback((service: EmergencyService) => {
-    Alert.alert(
-      `Call ${service.label}?`,
-      `This will dial ${service.phoneNumber} using your phone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Call',
-          style: 'destructive',
-          onPress: () => {
-            Linking.openURL(`tel:${service.phoneNumber}`).catch(() => {
-              Alert.alert(
-                'Unable to place call',
-                'Your device could not open the dialer.',
-              );
-            });
-          },
-        },
-      ],
-    );
-  }, []);
+  const handleCallConfirmed = useCallback(() => {
+    if (!dialTarget) return;
+    const num = dialTarget.phoneNumber;
+    setDialTarget(null);
+    Linking.openURL(`tel:${num}`).catch(() => {
+      Alert.alert(
+        'Unable to place call',
+        'Your device could not open the dialer.',
+      );
+    });
+  }, [dialTarget]);
 
   const handleUseCurrentLocationPress = useCallback(() => {
     setSendError(null);
@@ -226,15 +213,14 @@ export default function SosScreen({ navigation }: SosScreenProps) {
     refetchActiveAlerts,
   ]);
 
-  
   if (submitSuccess) {
     return (
       <ResultView
         status="success"
-        title="SOS SENT"
-        description="Your emergency request has been successfully sent.\n\nYour submitted location and emergency details were included with the request."
+        title="SOS Alert Sent"
+        description="Your emergency request has been transmitted with your current coordinates and emergency details."
         primaryAction={{
-          label: 'DONE',
+          label: 'Done',
           onPress: handleBackPress,
         }}
       />
@@ -245,14 +231,14 @@ export default function SosScreen({ navigation }: SosScreenProps) {
     return (
       <ResultView
         status="failure"
-        title="SOS NOT SENT"
-        description="We couldn't send your emergency request. Please try again."
+        title="SOS Not Sent"
+        description="We couldn't transmit your emergency request. Please try again or dial an emergency helpline directly."
         primaryAction={{
-          label: 'TRY AGAIN',
+          label: 'Try Again',
           onPress: () => setSubmitError(false),
         }}
         secondaryAction={{
-          label: 'CANCEL',
+          label: 'Cancel',
           onPress: handleBackPress,
         }}
       />
@@ -260,86 +246,80 @@ export default function SosScreen({ navigation }: SosScreenProps) {
   }
 
   return (
-    <Screen scrollable keyboardAvoiding={false}>
+    <Screen scrollable keyboardAvoiding>
       <Header
-        title="SOS"
-        subtitle="Reach emergency services quickly."
+        title="Emergency SOS"
+        subtitle="Direct helplines & live location alerts"
         onBackPress={handleBackPress}
       />
 
-      <View style={styles.section}>
+      <View style={styles.contentWrap}>
         <AppCard elevation="md" style={styles.introCard}>
-          <Text style={styles.introTitle}>In immediate danger?</Text>
-          <Text style={styles.introMessage}>
-            Tap a service below to call for help right away.
-          </Text>
+          <View style={styles.introRow}>
+            <View style={styles.introIconBox}>
+              <AppIcon name="shield-alert" size="lg" color={theme.colors.error} />
+            </View>
+            <View style={styles.introTextWrap}>
+              <Text style={styles.introTitle}>In immediate danger?</Text>
+              <Text style={styles.introMessage}>
+                Tap any official helpline below to dial emergency responders immediately.
+              </Text>
+            </View>
+          </View>
         </AppCard>
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Emergency Call</Text>
+        <SectionHeader title="Emergency Helplines (India)" style={styles.sectionHeader} />
         <View style={styles.servicesGrid}>
           {EMERGENCY_SERVICES.map((service) => (
             <View key={service.key} style={styles.serviceItem}>
-              <Pressable
+              <AppCard
                 style={styles.serviceCard}
-                onPress={() => handleCallPress(service)}
+                onPress={() => setDialTarget(service)}
               >
-                <Text style={styles.serviceNumber}>{service.phoneNumber}</Text>
+                <View style={styles.serviceTopRow}>
+                  <Text style={styles.serviceNumber}>{service.phoneNumber}</Text>
+                  <AppIcon name="phone" size="xs" color={theme.colors.error} />
+                </View>
                 <Text style={styles.serviceLabel} numberOfLines={1}>
                   {service.label}
                 </Text>
                 <Text style={styles.serviceDescription} numberOfLines={2}>
                   {service.description}
                 </Text>
-              </Pressable>
+              </AppCard>
             </View>
           ))}
         </View>
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Active SOS Alerts</Text>
+        <SectionHeader title="Active SOS Alerts" style={styles.sectionHeader} />
 
-        {activeAlertsStatus === 'loading' ? (
-          <AppCard elevation="sm">
-            <View style={styles.loadingRow}>
-              <ActivityIndicator color={theme.colors.primary} />
-              <Text style={styles.loadingText}>Loading active alerts...</Text>
-            </View>
-          </AppCard>
-        ) : null}
+        {activeAlertsStatus === 'loading' ? <SkeletonList count={2} /> : null}
 
         {activeAlertsStatus === 'error' ? (
-          <AppCard elevation="sm" style={styles.errorCard}>
-            <Text style={styles.errorTitle}>Couldn&apos;t load alerts</Text>
-            <Text style={styles.errorMessage}>
-              {activeAlertsErrorMessage ?? 'Please try again.'}
-            </Text>
-            <AppButton
-              label="Retry"
-              onPress={refetchActiveAlerts}
-              variant="outline"
-              style={styles.errorRetryButton}
-            />
-          </AppCard>
+          <ErrorState
+            title="Couldn't load alerts"
+            message={activeAlertsErrorMessage ?? 'Please try again.'}
+            onRetry={refetchActiveAlerts}
+          />
         ) : null}
 
         {activeAlertsStatus === 'empty' ? (
-          <AppCard elevation="sm">
-            <Text style={styles.emptyStateText}>
-              No active SOS alerts right now.
-            </Text>
-          </AppCard>
+          <EmptyState
+            icon="shield-check"
+            title="No active SOS alerts"
+            description="No community emergency broadcasts are currently active."
+          />
         ) : null}
 
         {activeAlertsStatus === 'success'
           ? activeAlerts.map((alert: SOSAlert) => (
               <AppCard key={alert._id} elevation="sm" style={styles.alertCard}>
                 <View style={styles.alertCardHeader}>
-                  <Text style={styles.alertType}>
-                    {SOS_TYPE_LABELS[alert.emergencyType]}
-                  </Text>
+                  <StatusBadge
+                    label={SOS_TYPE_LABELS[alert.emergencyType]}
+                    tone="danger"
+                    icon="alert-triangle"
+                  />
                   <Text style={styles.alertTime}>
                     {formatRelativeTime(alert.createdAt)}
                   </Text>
@@ -350,78 +330,78 @@ export default function SosScreen({ navigation }: SosScreenProps) {
               </AppCard>
             ))
           : null}
-      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Share Your Location</Text>
-        <AppCard elevation="sm">
+        <SectionHeader title="Share Your Location" style={styles.sectionHeader} />
+        <AppCard elevation="sm" style={styles.cardSpacing}>
           <View style={styles.locationRow}>
-            <Text style={styles.locationIcon}>{'\uD83D\uDCCD'}</Text>
-            <Text style={styles.locationPlaceholder}>
-              {location
-                ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
-                : 'No location attached'}
-            </Text>
+            <View style={styles.locationIconBox}>
+              <AppIcon name="map-pin" size="sm" color={theme.colors.primary} />
+            </View>
+            <View style={styles.locationTextWrap}>
+              <Text style={styles.locationValue}>
+                {location
+                  ? `${location.coordinates[1].toFixed(5)}, ${location.coordinates[0].toFixed(5)}`
+                  : 'No location attached'}
+              </Text>
+              <Text style={styles.locationSub}>
+                {locationStatus === 'checking'
+                  ? 'Getting your current location...'
+                  : 'GPS coordinates are required to broadcast an SOS alert.'}
+              </Text>
+            </View>
           </View>
-          <Text style={styles.noticeText}>
-            {locationStatus === 'checking'
-              ? 'Getting your current location...'
-              : 'Your location is required to send an SOS alert.'}
-          </Text>
           {locationMessage ? (
             <Text style={styles.noticeTextConfirm}>{locationMessage}</Text>
           ) : null}
-          <AppButton
-            label="Use Current Location"
-            onPress={handleUseCurrentLocationPress}
-            variant="outline"
-            loading={locationStatus === 'checking'}
-            disabled={isSending}
-          />
+          <ButtonGroup>
+            <AppButton
+              label="Use Current Location"
+              onPress={handleUseCurrentLocationPress}
+              variant="outline"
+              size="md"
+              fullWidth={!canOpenSettings}
+              loading={locationStatus === 'checking'}
+              loadingLabel="Locating..."
+              disabled={isSending}
+              leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.primary} />}
+              style={canOpenSettings ? styles.flexAction : undefined}
+            />
+            {canOpenSettings ? (
+              <AppButton
+                label="Settings"
+                onPress={openLocationSettings}
+                variant="secondary"
+                size="md"
+                fullWidth={false}
+                disabled={isSending}
+                style={styles.settingsBtn}
+              />
+            ) : null}
+          </ButtonGroup>
         </AppCard>
-      </View>
 
-      <View style={[styles.section, styles.lastSection]}>
-        <Text style={styles.sectionTitle}>Send SOS Alert</Text>
-        <AppCard elevation="sm">
-          <Text style={styles.noticeText}>
-            Your alert will be recorded with your current location.
-          </Text>
-
-          <Text style={styles.fieldLabel}>Emergency type</Text>
+        <SectionHeader title="Send SOS Alert" style={styles.sectionHeader} />
+        <AppCard elevation="sm" style={styles.lastCard}>
+          <Text style={styles.fieldLabel}>Emergency Type</Text>
           <View style={styles.sosTypeGrid}>
-            {SOS_TYPES.map((type) => {
-              const isSelected = emergencyType === type;
-              return (
-                <Pressable
-                  key={type}
-                  onPress={() => {
-                    setEmergencyType(type);
-                    setSendError(null);
-                    setSendSuccess(null);
-                  }}
-                  style={[
-                    styles.sosTypeChip,
-                    isSelected && styles.sosTypeChipSelected,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                >
-                  <Text
-                    style={[
-                      styles.sosTypeChipText,
-                      isSelected && styles.sosTypeChipTextSelected,
-                    ]}
-                  >
-                    {SOS_TYPE_LABELS[type]}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {SOS_TYPES.map((type) => (
+              <ChoiceChip
+                key={type}
+                label={SOS_TYPE_LABELS[type]}
+                selected={emergencyType === type}
+                tone="danger"
+                size="sm"
+                onPress={() => {
+                  setEmergencyType(type);
+                  setSendError(null);
+                  setSendSuccess(null);
+                }}
+              />
+            ))}
           </View>
 
           <AppInput
-            label="Message"
+            label="Emergency Message"
             placeholder="Describe the emergency"
             value={message}
             onChangeText={(value: string) => {
@@ -431,234 +411,205 @@ export default function SosScreen({ navigation }: SosScreenProps) {
             }}
             multiline
             maxLength={300}
-            textAlignVertical="top"
           />
 
-          {sendError ? (
-            <Text style={styles.sendErrorText}>{sendError}</Text>
-          ) : null}
+          {sendError ? <Text style={styles.sendErrorText}>{sendError}</Text> : null}
           {sendSuccess ? (
             <Text style={styles.sendSuccessText}>{sendSuccess}</Text>
           ) : null}
 
           <AppButton
-            label="SEND SOS ALERT"
+            label="Send SOS Alert"
             onPress={handleSendSosAlertPress}
-            variant="secondary"
+            variant="danger"
+            size="lg"
             loading={isSending}
+            loadingLabel="Sending SOS Alert..."
             disabled={isSending || locationStatus === 'checking'}
-            style={styles.sendSosButton}
+            leftIcon={<AppIcon name="shield-alert" size="sm" color={theme.colors.white} />}
           />
         </AppCard>
       </View>
+
+      <ConfirmDialog
+        visible={Boolean(dialTarget)}
+        title={dialTarget ? `Call ${dialTarget.label}?` : ''}
+        message={
+          dialTarget
+            ? `This will open your phone dialer to call ${dialTarget.phoneNumber}.`
+            : ''
+        }
+        icon="phone"
+        confirmLabel="Dial Now"
+        destructive
+        onConfirm={handleCallConfirmed}
+        onCancel={() => setDialTarget(null)}
+      />
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  section: {
-    marginTop: theme.spacing.xl,
-  },
-  lastSection: {
-    marginBottom: theme.spacing.xl,
-  },
-  sectionTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.md,
-  },
-  introCard: {
-    borderColor: theme.colors.error,
-  },
-  introTitle: {
-    fontSize: theme.typography.fontSizes.lg,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-    marginBottom: theme.spacing.xs,
-  },
-  introMessage: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-    lineHeight: 20,
-  },
-  servicesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -theme.spacing.xs,
-  },
-  serviceItem: {
-    width: '50%',
-    paddingHorizontal: theme.spacing.xs,
-    marginBottom: theme.spacing.sm,
-  },
-  serviceCard: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: theme.spacing.md,
-    paddingHorizontal: theme.spacing.md,
-    minHeight: 104,
-  },
-  serviceNumber: {
-    fontSize: theme.typography.fontSizes.xl,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-    marginBottom: theme.spacing.xs,
-  },
-  serviceLabel: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.text,
-    marginBottom: 2,
-  },
-  serviceDescription: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 15,
-  },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    marginLeft: theme.spacing.sm,
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  errorCard: {
-    borderColor: theme.colors.error,
-  },
-  errorTitle: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-    marginBottom: theme.spacing.xs,
-  },
-  errorMessage: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.md,
-  },
-  errorRetryButton: {
-    alignSelf: 'flex-start',
-  },
-  emptyStateText: {
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  alertCard: {
-    marginBottom: theme.spacing.sm,
-  },
-  alertCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: theme.spacing.xs,
-  },
-  alertType: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.error,
-  },
-  alertTime: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.placeholder,
-  },
-  alertMessage: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 17,
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-  },
-  locationIcon: {
-    fontSize: 20,
-    marginRight: theme.spacing.sm,
-  },
-  locationPlaceholder: {
-    flex: 1,
-    fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.textSecondary,
-  },
-  fieldLabel: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.semibold,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.sm,
-  },
-  sosTypeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.md,
-  },
-  sosTypeChip: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
-  },
-  sosTypeChipSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySoft,
-  },
-  sosTypeChipText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-  },
-  sosTypeChipTextSelected: {
-    color: theme.colors.primary,
-    fontWeight: theme.typography.fontWeights.bold,
-  },
-  sendErrorText: {
-    color: theme.colors.error,
-    fontSize: theme.typography.fontSizes.xs,
-    marginTop: theme.spacing.md,
-  },
-  sendSuccessText: {
-    color: theme.colors.primary,
-    fontSize: theme.typography.fontSizes.xs,
-    marginTop: theme.spacing.md,
-  },
-  sendSosButton: {
-    marginTop: theme.spacing.md,
-  },
-  noticeText: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.md,
-    lineHeight: 16,
-  },
-  noticeTextConfirm: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.warning,
-    marginBottom: theme.spacing.md,
-    lineHeight: 16,
-  },
-  notConnectedCard: {
-    borderColor: theme.colors.warning,
-    borderWidth: 1,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
-  },
-  notConnectedTitle: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-  },
-  notConnectedMessage: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.textSecondary,
-    lineHeight: 18,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    contentWrap: {
+      padding: theme.spacing.md,
+    },
+    introCard: {
+      borderColor: theme.colors.error + '66',
+      backgroundColor: theme.colors.errorSoft,
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    introRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.md,
+    },
+    introIconBox: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: theme.colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    introTextWrap: {
+      flex: 1,
+    },
+    introTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.error,
+      marginBottom: 2,
+    },
+    introMessage: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      lineHeight: 18,
+    },
+    sectionHeader: {
+      marginTop: theme.spacing.md,
+    },
+    servicesGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginHorizontal: -theme.spacing.xs,
+    },
+    serviceItem: {
+      width: '50%',
+      paddingHorizontal: theme.spacing.xs,
+      marginBottom: theme.spacing.sm,
+    },
+    serviceCard: {
+      padding: theme.spacing.md,
+      minHeight: 106,
+    },
+    serviceTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 6,
+    },
+    serviceNumber: {
+      fontSize: theme.typography.fontSizes.xl,
+      fontWeight: theme.typography.fontWeights.heavy,
+      color: theme.colors.error,
+    },
+    serviceLabel: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    serviceDescription: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      lineHeight: 16,
+    },
+    alertCard: {
+      marginBottom: theme.spacing.sm,
+      padding: theme.spacing.md,
+    },
+    alertCardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: theme.spacing.xs,
+    },
+    alertTime: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textTertiary,
+    },
+    alertMessage: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+      lineHeight: 19,
+    },
+    cardSpacing: {
+      marginBottom: theme.spacing.sm,
+    },
+    lastCard: {
+      marginBottom: theme.spacing.xl,
+    },
+    locationRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      marginBottom: theme.spacing.md,
+    },
+    locationIconBox: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: theme.colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    locationTextWrap: {
+      flex: 1,
+    },
+    locationValue: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    locationSub: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    noticeTextConfirm: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.warning,
+      marginBottom: theme.spacing.sm,
+      lineHeight: 17,
+    },
+    fieldLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+      marginBottom: theme.spacing.sm,
+    },
+    sosTypeGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: theme.spacing.xs,
+      marginBottom: theme.spacing.md,
+    },
+    flexAction: {
+      flex: 1,
+    },
+    settingsBtn: {
+      minWidth: 100,
+    },
+    sendErrorText: {
+      color: theme.colors.error,
+      fontSize: theme.typography.fontSizes.xs,
+      marginBottom: theme.spacing.sm,
+    },
+    sendSuccessText: {
+      color: theme.colors.primary,
+      fontSize: theme.typography.fontSizes.xs,
+      marginBottom: theme.spacing.sm,
+    },
+  });

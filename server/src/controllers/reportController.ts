@@ -142,10 +142,22 @@ function isValidGeoJSONPoint(value: unknown): value is {
   return true;
 }
 
+function isValidHttpImageUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function isValidImagesArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
-    value.every((item) => typeof item === 'string' && item.trim().length > 0)
+    value.length <= 10 &&
+    value.every((item) => typeof item === 'string' && isValidHttpImageUrl(item))
   );
 }
 
@@ -395,7 +407,7 @@ export async function createReport(
       title: title.trim(),
       description: description.trim(),
       category,
-      images: images ?? [],
+      images: images ? images.map((item: string) => item.trim()) : [],
       location,
       reportedBy: req.userId,
       priority: priority ?? 'low',
@@ -827,7 +839,7 @@ export async function updateReport(
         });
         return;
       }
-      existingReport.images = images;
+      existingReport.images = images.map((item: string) => item.trim());
     }
 
     const updatedReport = await existingReport.save();

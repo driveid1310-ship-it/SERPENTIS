@@ -1,18 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import AppIcon from '../components/Icon/AppIcon';
+import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import { SectionHeader } from '../components/Status/StatusIndicator';
+import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import ErrorState from '../components/Feedback/ErrorState';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getCityStatsRequest } from '../api/reports';
 import { getUnifiedOverviewRequest } from '../api/environment';
@@ -22,10 +23,17 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Dashboard'>;
 
 export default function DashboardScreen({ navigation }: Props) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity, temperatureUnit } = useCity();
 
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<{
+    totalReports: number;
+    pending: number;
+    inProgress: number;
+    resolved: number;
+    verified: number;
+    byCategory?: Array<{ category: string; count: number }>;
+  } | null>(null);
   const [overview, setOverview] = useState<UnifiedOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,10 +50,18 @@ export default function DashboardScreen({ navigation }: Props) {
         }),
       ]);
 
-      if (civicRes.status === 'fulfilled' && civicRes.value.success && 'data' in civicRes.value) {
+      if (
+        civicRes.status === 'fulfilled' &&
+        civicRes.value.success &&
+        'data' in civicRes.value
+      ) {
         setStats(civicRes.value.data);
       }
-      if (envRes.status === 'fulfilled' && envRes.value.success && 'data' in envRes.value) {
+      if (
+        envRes.status === 'fulfilled' &&
+        envRes.value.success &&
+        'data' in envRes.value
+      ) {
         setOverview(envRes.value.data);
       }
       if (civicRes.status === 'rejected' && envRes.status === 'rejected') {
@@ -64,128 +80,195 @@ export default function DashboardScreen({ navigation }: Props) {
     <Screen keyboardAvoiding={false}>
       <Header
         title="Smart City Dashboard"
-        subtitle={`${selectedCity.name}, ${selectedCity.district} • Civic & Climate`}
+        subtitle={`${selectedCity.name}, ${selectedCity.district}`}
         onBackPress={() => navigation.goBack()}
+        rightSlot={
+          <IconButton
+            icon="refresh-cw"
+            onPress={loadDashboard}
+            accessibilityLabel="Refresh dashboard"
+            size="sm"
+            variant="surface"
+          />
+        }
       />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.cityBar}>
-          <Pressable
+          <ChoiceChip
+            label={`${selectedCity.name}, ${selectedCity.state}`}
             onPress={() => navigation.navigate('CitySelector')}
-            style={styles.cityPill}
-          >
-            <Text style={styles.cityPillText}>📍 {selectedCity.name}, {selectedCity.state} ▾</Text>
-          </Pressable>
-          <Pressable onPress={loadDashboard} style={styles.cityPill}>
-            <Text style={styles.cityPillText}>↻ Refresh</Text>
-          </Pressable>
+            leftIcon="map-pin"
+            rightIcon="chevron-down"
+            size="sm"
+            accessibilityLabel={`Change selected city: ${selectedCity.name}`}
+          />
         </View>
 
         {loading ? (
-          <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
+          <SkeletonList count={3} />
         ) : error ? (
-          <Text style={styles.errorText}>{error}</Text>
+          <ErrorState message={error} onRetry={loadDashboard} />
         ) : (
           <>
             {overview ? (
               <>
-                <Text style={styles.sectionTitle}>ENVIRONMENTAL & CLIMATE OVERVIEW</Text>
+                <SectionHeader
+                  title="Climate & Environmental"
+                  subtitle="Live weather, AQI & risk indicators"
+                />
                 <View style={styles.grid}>
-                  <Pressable style={styles.halfPress} onPress={() => navigation.navigate('Weather')}>
-                    <AppCard style={styles.envCard}>
-                      <Text style={styles.statLabel}>Weather ({overview.weather.dataType})</Text>
-                      <Text style={styles.statValue}>
-                        {overview.weather.display.temperature}°{temperatureUnit}
+                  <AppCard
+                    onPress={() => navigation.navigate('Weather')}
+                    style={styles.halfCard}
+                  >
+                    <View style={styles.cardIconRow}>
+                      <AppIcon name="sun" size="sm" color={theme.colors.info} />
+                      <Text style={styles.statLabel}>
+                        Weather ({overview.weather.dataType})
                       </Text>
-                      <Text style={styles.envSub} numberOfLines={1}>
-                        {overview.weather.current.condition} • RH {overview.weather.current.humidityPct}%
-                      </Text>
-                    </AppCard>
-                  </Pressable>
+                    </View>
+                    <Text style={styles.statValue}>
+                      {overview.weather.display.temperature}°{temperatureUnit}
+                    </Text>
+                    <Text style={styles.envSub} numberOfLines={1}>
+                      {overview.weather.current.condition} • RH {overview.weather.current.humidityPct}%
+                    </Text>
+                  </AppCard>
 
-                  <Pressable style={styles.halfPress} onPress={() => navigation.navigate('AirQuality')}>
-                    <AppCard style={styles.envCard}>
+                  <AppCard
+                    onPress={() => navigation.navigate('AirQuality')}
+                    style={styles.halfCard}
+                  >
+                    <View style={styles.cardIconRow}>
+                      <AppIcon name="wind" size="sm" color={theme.colors.primary} />
                       <Text style={styles.statLabel}>
                         CPCB AQI ({overview.airQuality.isOfficialAqi ? 'Official' : 'Modeled'})
                       </Text>
-                      <Text style={[styles.statValue, { color: overview.airQuality.aqiColorHex }]}>
-                        {overview.airQuality.overallAqi ?? 'N/A'}
-                      </Text>
-                      <Text style={styles.envSub} numberOfLines={1}>
-                        {overview.airQuality.aqiCategory ?? 'Unavailable'}
-                      </Text>
-                    </AppCard>
-                  </Pressable>
+                    </View>
+                    <Text
+                      style={[
+                        styles.statValue,
+                        { color: overview.airQuality.aqiColorHex },
+                      ]}
+                    >
+                      {overview.airQuality.overallAqi ?? 'N/A'}
+                    </Text>
+                    <Text style={styles.envSub} numberOfLines={1}>
+                      {overview.airQuality.aqiCategory ?? 'Unavailable'}
+                    </Text>
+                  </AppCard>
 
-                  <Pressable style={styles.halfPress} onPress={() => navigation.navigate('CityIntelligence')}>
-                    <AppCard style={styles.envCard}>
+                  <AppCard
+                    onPress={() => navigation.navigate('CityIntelligence')}
+                    style={styles.halfCard}
+                  >
+                    <View style={styles.cardIconRow}>
+                      <AppIcon name="activity" size="sm" color={theme.colors.success} />
                       <Text style={styles.statLabel}>Env. Health Score</Text>
-                      <Text style={styles.statValue}>
-                        {overview.scores.environmentalHealth.score ?? 'N/A'}
-                        <Text style={styles.outOf}>/100</Text>
-                      </Text>
-                      <Text style={styles.envSub}>
-                        {overview.scores.environmentalHealth.band} • {overview.scores.environmentalHealth.dataCoveragePct}% cov.
-                      </Text>
-                    </AppCard>
-                  </Pressable>
+                    </View>
+                    <Text style={styles.statValue}>
+                      {overview.scores.environmentalHealth.score ?? 'N/A'}
+                      <Text style={styles.outOf}>/100</Text>
+                    </Text>
+                    <Text style={styles.envSub} numberOfLines={1}>
+                      {overview.scores.environmentalHealth.band} •{' '}
+                      {overview.scores.environmentalHealth.dataCoveragePct}% cov.
+                    </Text>
+                  </AppCard>
 
-                  <Pressable style={styles.halfPress} onPress={() => navigation.navigate('EnvironmentalAlerts')}>
-                    <AppCard style={styles.envCard}>
-                      <Text style={styles.statLabel}>Active Climate Alerts</Text>
-                      <Text
-                        style={[
-                          styles.statValue,
-                          { color: overview.alerts.length > 0 ? '#F97316' : theme.colors.primary },
-                        ]}
-                      >
-                        {overview.alerts.length}
-                      </Text>
-                      <Text style={styles.envSub} numberOfLines={1}>
-                        {overview.alerts[0]?.title ?? 'No active advisories'}
-                      </Text>
-                    </AppCard>
-                  </Pressable>
+                  <AppCard
+                    onPress={() => navigation.navigate('EnvironmentalAlerts')}
+                    style={styles.halfCard}
+                  >
+                    <View style={styles.cardIconRow}>
+                      <AppIcon
+                        name="alert-triangle"
+                        size="sm"
+                        color={
+                          overview.alerts.length > 0
+                            ? theme.colors.warning
+                            : theme.colors.primary
+                        }
+                      />
+                      <Text style={styles.statLabel}>Active Alerts</Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.statValue,
+                        {
+                          color:
+                            overview.alerts.length > 0
+                              ? theme.colors.warning
+                              : theme.colors.primary,
+                        },
+                      ]}
+                    >
+                      {overview.alerts.length}
+                    </Text>
+                    <Text style={styles.envSub} numberOfLines={1}>
+                      {overview.alerts[0]?.title ?? 'No active advisories'}
+                    </Text>
+                  </AppCard>
                 </View>
 
-                <View style={styles.quickNavRow}>
-                  <Pressable onPress={() => navigation.navigate('EnvironmentalAnalytics')} style={styles.quickNavBtn}>
-                    <Text style={styles.quickNavText}>📈 Analytics</Text>
-                  </Pressable>
-                  <Pressable onPress={() => navigation.navigate('CityAssistant')} style={styles.quickNavBtn}>
-                    <Text style={styles.quickNavText}>🤖 AI Assistant</Text>
-                  </Pressable>
-                  <Pressable onPress={() => navigation.navigate('EnvironmentalMonitoring')} style={styles.quickNavBtn}>
-                    <Text style={styles.quickNavText}>🔬 Monitoring</Text>
-                  </Pressable>
-                </View>
+                <ButtonGroup style={styles.quickNavRow}>
+                  <ChoiceChip
+                    label="Analytics"
+                    leftIcon="trending-up"
+                    onPress={() => navigation.navigate('EnvironmentalAnalytics')}
+                    size="md"
+                    style={styles.quickNavBtn}
+                  />
+                  <ChoiceChip
+                    label="Assistant"
+                    leftIcon="bot"
+                    onPress={() => navigation.navigate('CityAssistant')}
+                    size="md"
+                    style={styles.quickNavBtn}
+                  />
+                  <ChoiceChip
+                    label="Monitoring"
+                    leftIcon="activity"
+                    onPress={() => navigation.navigate('EnvironmentalMonitoring')}
+                    size="md"
+                    style={styles.quickNavBtn}
+                  />
+                </ButtonGroup>
               </>
             ) : null}
 
             {stats ? (
               <>
-                <Text style={styles.sectionTitle}>CIVIC INTELLIGENCE OVERVIEW</Text>
+                <SectionHeader
+                  title="Civic Operations"
+                  subtitle="City-wide report resolution summary"
+                  style={styles.sectionSpacing}
+                />
                 <View style={styles.grid}>
-                  <AppCard style={styles.statCard}>
+                  <AppCard style={styles.halfCard}>
                     <Text style={styles.statLabel}>Total Reports</Text>
                     <Text style={styles.statValue}>{stats.totalReports}</Text>
                   </AppCard>
-                  <AppCard style={styles.statCard}>
+                  <AppCard style={styles.halfCard}>
                     <Text style={styles.statLabel}>Pending</Text>
                     <Text style={styles.statValue}>{stats.pending}</Text>
                   </AppCard>
-                  <AppCard style={styles.statCard}>
+                  <AppCard style={styles.halfCard}>
                     <Text style={styles.statLabel}>In Progress</Text>
                     <Text style={[styles.statValue, { color: theme.colors.warning }]}>
                       {stats.inProgress}
                     </Text>
                   </AppCard>
-                  <AppCard style={styles.statCard}>
+                  <AppCard style={styles.halfCard}>
                     <Text style={styles.statLabel}>Resolved</Text>
                     <Text style={[styles.statValue, { color: theme.colors.success }]}>
                       {stats.resolved}
                     </Text>
                   </AppCard>
-                  <AppCard style={[styles.statCard, styles.fullWidthCard]}>
+                  <AppCard style={[styles.halfCard, styles.fullWidthCard]}>
                     <Text style={styles.statLabel}>Verified by Moderator</Text>
                     <Text style={[styles.statValue, { color: theme.colors.primary }]}>
                       {stats.verified}
@@ -193,18 +276,24 @@ export default function DashboardScreen({ navigation }: Props) {
                   </AppCard>
                 </View>
 
-                <Text style={styles.sectionTitle}>REPORTS BY CATEGORY</Text>
+                <SectionHeader
+                  title="Reports by Category"
+                  style={styles.sectionSpacing}
+                />
                 <AppCard style={styles.categoryCard}>
                   {stats.byCategory && stats.byCategory.length > 0 ? (
-                    stats.byCategory.map((cat: any, index: number) => (
+                    stats.byCategory.map((cat, index) => (
                       <View
                         key={cat.category}
                         style={[
                           styles.categoryRow,
-                          index < stats.byCategory.length - 1 && styles.borderBottom,
+                          index < (stats.byCategory?.length ?? 0) - 1 &&
+                            styles.borderBottom,
                         ]}
                       >
-                        <Text style={styles.categoryName}>{cat.category}</Text>
+                        <Text style={styles.categoryName}>
+                          {cat.category.replace('-', ' ')}
+                        </Text>
                         <Text style={styles.categoryCount}>{cat.count}</Text>
                       </View>
                     ))
@@ -221,64 +310,92 @@ export default function DashboardScreen({ navigation }: Props) {
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
-    content: { padding: theme.spacing.md },
-    cityBar: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: theme.spacing.md },
-    cityPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: theme.radius.round,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
+    content: {
+      padding: theme.spacing.md,
+      paddingBottom: theme.spacing.xxl,
     },
-    cityPillText: { color: theme.colors.primary, fontSize: 12, fontWeight: 'bold' },
-    loader: { marginTop: theme.spacing.xxl },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-    halfPress: { width: '48%', marginBottom: theme.spacing.md },
-    envCard: { padding: theme.spacing.md, alignItems: 'center' },
-    envSub: { fontSize: 11, color: theme.colors.textSecondary, marginTop: 4, textAlign: 'center' },
-    outOf: { fontSize: 13, color: theme.colors.textTertiary },
-    quickNavRow: { flexDirection: 'row', gap: 8, marginBottom: theme.spacing.md },
-    quickNavBtn: {
-      flex: 1,
-      paddingVertical: 10,
-      borderRadius: theme.radius.md,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      alignItems: 'center',
-    },
-    quickNavText: { fontSize: 12, fontWeight: 'bold', color: theme.colors.primary },
-    fullWidthCard: { width: '100%' },
-    statCard: {
-      width: '48%',
-      padding: theme.spacing.lg,
+    cityBar: {
+      flexDirection: 'row',
       marginBottom: theme.spacing.md,
+    },
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+    },
+    halfCard: {
+      width: '48.5%',
+      padding: theme.spacing.md,
+      marginBottom: theme.spacing.sm,
+    },
+    fullWidthCard: {
+      width: '100%',
+    },
+    cardIconRow: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
+      gap: 6,
+      marginBottom: 6,
     },
     statLabel: {
       fontSize: theme.typography.fontSizes.xs,
       color: theme.colors.textSecondary,
-      marginBottom: theme.spacing.xs,
-      textAlign: 'center',
+      fontWeight: theme.typography.fontWeights.medium,
+      flexShrink: 1,
     },
-    statValue: { fontSize: theme.typography.h2, fontWeight: 'bold', color: theme.colors.text },
-    errorText: { textAlign: 'center', color: '#EF4444', marginTop: theme.spacing.xl },
-    sectionTitle: {
+    statValue: {
+      fontSize: theme.typography.h2,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    outOf: {
       fontSize: theme.typography.fontSizes.xs,
-      fontWeight: 'bold',
-      color: theme.colors.textSecondary,
-      marginTop: theme.spacing.sm,
-      marginBottom: theme.spacing.sm,
-      marginLeft: theme.spacing.xs,
+      color: theme.colors.textTertiary,
     },
-    categoryCard: { padding: theme.spacing.md, marginBottom: theme.spacing.xxl },
-    categoryRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.spacing.md },
-    borderBottom: { borderBottomWidth: 1, borderBottomColor: theme.colors.border },
-    categoryName: { fontSize: theme.typography.fontSizes.md, color: theme.colors.text, textTransform: 'capitalize' },
-    categoryCount: { fontSize: theme.typography.fontSizes.md, fontWeight: 'bold', color: theme.colors.text },
-    emptyCategory: { textAlign: 'center', color: theme.colors.textSecondary, paddingVertical: theme.spacing.md },
+    envSub: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      marginTop: 4,
+    },
+    quickNavRow: {
+      marginTop: theme.spacing.xs,
+      marginBottom: theme.spacing.md,
+    },
+    quickNavBtn: {
+      flex: 1,
+      borderRadius: theme.radius.md,
+      paddingHorizontal: 8,
+    },
+    sectionSpacing: {
+      marginTop: theme.spacing.md,
+    },
+    categoryCard: {
+      padding: theme.spacing.md,
+    },
+    categoryRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingVertical: 12,
+    },
+    borderBottom: {
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.border,
+    },
+    categoryName: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.text,
+      textTransform: 'capitalize',
+    },
+    categoryCount: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.primary,
+    },
+    emptyCategory: {
+      textAlign: 'center',
+      color: theme.colors.textSecondary,
+      paddingVertical: theme.spacing.md,
+    },
   });

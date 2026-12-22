@@ -76,12 +76,13 @@ def hasReleaseSigning = (
     releaseKeyAlias &&
     releaseKeyPassword
 )
-def serpentisApiUrl = (
+def explicitSerpentisApiUrl = (
     project.findProperty("SERPENTIS_API_URL") ?:
     System.getenv("SERPENTIS_API_BASE_URL") ?:
-    System.getenv("SERPENTIS_API_URL") ?:
-    ""
-).toString().replace('"', '\\"')
+    System.getenv("SERPENTIS_API_URL")
+)
+def debugSerpentisApiUrl = (explicitSerpentisApiUrl ?: "").toString().replace('"', '\\"')
+def releaseSerpentisApiUrl = (explicitSerpentisApiUrl ?: "https://serpentis-api.onrender.com/api").toString().replace('"', '\\"')
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -112,7 +113,6 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
-        buildConfigField "String", "API_BASE_URL", "\"${serpentisApiUrl}\""
         externalNativeBuild {
             cmake {
                 arguments "-DCMAKE_OBJECT_PATH_MAX=260"
@@ -138,6 +138,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            buildConfigField "String", "API_BASE_URL", "\"${debugSerpentisApiUrl}\""
             manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
@@ -146,6 +147,7 @@ android {
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
+            buildConfigField "String", "API_BASE_URL", "\"${releaseSerpentisApiUrl}\""
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
             manifestPlaceholders = [usesCleartextTraffic: "false"]

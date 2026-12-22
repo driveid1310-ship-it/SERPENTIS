@@ -14,14 +14,22 @@ import publicServiceRoutes from './routes/publicServiceRoutes.js';
 import groupRoutes from './routes/groupRoutes.js';
 import environmentalRoutes from './routes/environmentalRoutes.js';
 import { errorMiddleware, notFoundHandler } from './middleware/errorMiddleware.js';
-import { createRateLimiter } from './middleware/rateLimitMiddleware.js';
+import {
+  createRateLimiter,
+  parseTrustProxySetting,
+} from './middleware/rateLimitMiddleware.js';
 import { getCorsOrigins } from './config/envValidation.js';
+import { isCloudinaryConfigured } from './config/cloudinary.js';
+import { getEmailConfigurationStatus } from './services/emailService.js';
 import { weatherService } from './services/weather/WeatherService.js';
 import { airQualityService } from './services/air-quality/AirQualityService.js';
 import { cityIntelligenceAIService } from './services/ai/CityIntelligenceAIService.js';
 import { environmentalCache } from './services/environmental/EnvironmentalCacheService.js';
 
 const app = express();
+
+// Trust proxy ONLY when explicitly configured via TRUST_PROXY (e.g. TRUST_PROXY=1 behind Render/Cloudflare)
+app.set('trust proxy', parseTrustProxySetting(process.env.TRUST_PROXY));
 
 const corsOrigins = getCorsOrigins();
 
@@ -40,6 +48,8 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
 const authLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 100,
@@ -47,16 +57,87 @@ const authLimiter = createRateLimiter({
   message: 'Too many authentication attempts. Please try again later.',
 });
 
+const reportsReadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 180,
+  keyPrefix: 'reports',
+});
+const reportsWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 40,
+  methods: WRITE_METHODS,
+  keyPrefix: 'reports-write',
+  message: 'Too many report submissions or updates. Please wait before trying again.',
+});
+
+const commentsLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 160,
+  keyPrefix: 'comments',
+});
+const commentsWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 50,
+  methods: WRITE_METHODS,
+  keyPrefix: 'comments-write',
+  message: 'Too many comment actions. Please slow down and try again shortly.',
+});
+
+const groupsLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 150,
+  keyPrefix: 'groups',
+});
+const groupsWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 45,
+  methods: WRITE_METHODS,
+  keyPrefix: 'groups-write',
+  message: 'Too many community group actions. Please wait before trying again.',
+});
+
+const placesLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 180,
+  keyPrefix: 'places',
+});
+const placesWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 40,
+  methods: WRITE_METHODS,
+  keyPrefix: 'places-write',
+  message: 'Too many place review or update requests. Please try again later.',
+});
+
+const usersLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 150,
+  keyPrefix: 'users',
+});
+const usersWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 50,
+  methods: WRITE_METHODS,
+  keyPrefix: 'users-write',
+  message: 'Too many profile or user update requests. Please try again later.',
+});
+
+const generalApiLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 180,
+  keyPrefix: 'api-general',
+});
+
 app.use('/api/auth', authLimiter, authRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/comments', commentRoutes);
-app.use('/api/sos', sosRoutes);
-app.use('/api/users', userRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/places', placeRoutes);
-app.use('/api/public-services', publicServiceRoutes);
-app.use('/api/groups', groupRoutes);
+app.use('/api/admin', generalApiLimiter, adminRoutes);
+app.use('/api/reports', reportsReadLimiter, reportsWriteLimiter, reportRoutes);
+app.use('/api/comments', commentsLimiter, commentsWriteLimiter, commentRoutes);
+app.use('/api/sos', generalApiLimiter, sosRoutes);
+app.use('/api/users', usersLimiter, usersWriteLimiter, userRoutes);
+app.use('/api/notifications', generalApiLimiter, notificationRoutes);
+app.use('/api/places', placesLimiter, placesWriteLimiter, placeRoutes);
+app.use('/api/public-services', placesLimiter, publicServiceRoutes);
+app.use('/api/groups', groupsLimiter, groupsWriteLimiter, groupRoutes);
 app.use('/api/environment', environmentalRoutes);
 
 app.get('/health', (_req: Request, res: Response) => {
@@ -75,6 +156,11 @@ app.get('/health', (_req: Request, res: Response) => {
       weather: weatherService.getProviderStatus(),
       airQuality: airQualityService.getProviderStatus(),
       ai: cityIntelligenceAIService.getProviderStatus(),
+      imageUpload: {
+        provider: 'cloudinary',
+        configured: isCloudinaryConfigured(),
+      },
+      email: getEmailConfigurationStatus(),
     },
     cache: environmentalCache.getStats(),
   });

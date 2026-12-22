@@ -1,7 +1,12 @@
 import { REPORT_CATEGORY_OPTIONS } from '../src/types/report';
 import { MAP_TEST_INITIAL_COORDINATE } from '../src/config/map';
 import { DEFAULT_PILOT_CITY } from '../src/context/CityContext';
-import { resolveEnvironmentConfig, validateProductionApiUrl } from '../src/config/env';
+import {
+  DEFAULT_PRODUCTION_API_URL,
+  getSocketUrl,
+  resolveEnvironmentConfig,
+  validateProductionApiUrl,
+} from '../src/config/env';
 import { ensureNotificationPermissionOnce } from '../src/utils/notificationPermission';
 import { PermissionsAndroid } from 'react-native';
 
@@ -86,6 +91,35 @@ describe('SERPENTIS Mobile Environmental Configuration & Types', () => {
     });
     expect(custom.API_BASE_URL).toBe('http://192.168.0.104:5000/api');
     expect(custom.BUILD_TARGET).toBe('custom_dev');
+
+    const defaultDev = resolveEnvironmentConfig({ isDev: true });
+    expect(defaultDev.API_BASE_URL).toBe('http://10.0.2.2:5000/api');
+    expect(defaultDev.BUILD_TARGET).toBe('emulator');
+    expect(defaultDev.CONFIG_ERROR).toBeNull();
+
+    const explicitRemote = resolveEnvironmentConfig({
+      isDev: true,
+      devTarget: 'remote',
+    });
+    expect(explicitRemote.API_BASE_URL).toBe(DEFAULT_PRODUCTION_API_URL);
+    expect(explicitRemote.API_BASE_URL).toBe('https://serpentis-api.onrender.com/api');
+    expect(explicitRemote.BUILD_TARGET).toBe('remote');
+    expect(explicitRemote.CONFIG_ERROR).toBeNull();
+
+    const prodRender = resolveEnvironmentConfig({
+      isDev: false,
+      nativeApiBaseUrl: 'https://serpentis-api.onrender.com/api',
+    });
+    expect(prodRender.API_BASE_URL).toBe('https://serpentis-api.onrender.com/api');
+    expect(prodRender.IS_PRODUCTION).toBe(true);
+    expect(prodRender.CONFIG_ERROR).toBeNull();
+
+    expect(getSocketUrl('https://serpentis-api.onrender.com/api')).toBe(
+      'https://serpentis-api.onrender.com',
+    );
+    expect(getSocketUrl('https://serpentis-api.onrender.com/api/')).toBe(
+      'https://serpentis-api.onrender.com',
+    );
   });
 
   it('requests Android notification permission at most once when denied', async () => {

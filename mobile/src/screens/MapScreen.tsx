@@ -2,11 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Linking,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,7 +15,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import SerpentisMap, {
   type EnvironmentalPinSelection,
 } from '../components/map/SerpentisMap';
-import { MAP_TEST_INITIAL_ZOOM } from '../config/map';
+import {
+  MAP_TEST_INITIAL_ZOOM,
+  NEARBY_REPORTS_RADIUS_METERS,
+} from '../config/map';
 import { useNearbyReports } from '../hooks/useNearbyReports';
 import { usePlaces } from '../hooks/usePlaces';
 import { useHeritage } from '../hooks/useHeritage';
@@ -28,11 +28,18 @@ import { useLocation } from '../hooks/useLocation';
 import type { MainTabParamList, RootStackParamList } from '../navigation/AppNavigator';
 import type { Report, ReportStatus } from '../types/report';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getMapLayersRequest } from '../api/environment';
 import type { MapLayersData } from '../types/environment';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import IconButton from '../components/Button/IconButton';
+import ChoiceChip from '../components/Button/ChoiceChip';
+import AppIcon from '../components/Icon/AppIcon';
+import BottomSheet from '../components/Sheet/BottomSheet';
+import SafeImage from '../components/Media/SafeImage';
+import { StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
 
 type MapScreenProps = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Map'>,
@@ -44,6 +51,13 @@ const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
   'in-progress': 'In Progress',
   resolved: 'Resolved',
   rejected: 'Rejected',
+};
+
+const REPORT_STATUS_TONE: Record<ReportStatus, StatusTone> = {
+  pending: 'warning',
+  'in-progress': 'info',
+  resolved: 'success',
+  rejected: 'danger',
 };
 
 const MINUTE_MS = 60 * 1000;
@@ -60,19 +74,26 @@ function formatRelativeTime(createdAt: string): string {
   return `${Math.floor(elapsedMs / DAY_MS)}d ago`;
 }
 
-function MapPreviewImage({ uri, styles }: { uri: string; styles: any }) {
-  const [error, setError] = useState(false);
-
-  if (!uri || typeof uri !== 'string' || uri.trim() === '' || error) {
+function MapPreviewImage({
+  uri,
+  styles,
+}: {
+  uri: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  if (!uri || typeof uri !== 'string' || uri.trim() === '') {
     return null;
   }
 
   return (
-    <Image
-      source={{ uri: uri.trim() }}
-      style={styles.previewImage}
+    <SafeImage
+      uri={uri}
+      containerStyle={styles.previewImage}
       resizeMode="cover"
-      onError={() => setError(true)}
+      showRetryOnError
+      compactFallback
+      fallbackLabel="Photo preview unavailable"
+      accessibilityLabel="Report preview photo"
     />
   );
 }
@@ -105,12 +126,30 @@ const DEFAULT_LAYERS: LayerToggles = {
 
 export default function MapScreen({ navigation, route }: MapScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity } = useCity();
-  const { location, status, message, requestLocation } = useLocation();
+  const {
+    location,
+    status,
+    message,
+    canOpenSettings,
+    requestLocation,
+    openLocationSettings,
+  } = useLocation({ watch: true });
   const [serviceCategory, setServiceCategory] = useState<ServiceCategory | null>(null);
-  const { services: publicServices } = usePlaces(serviceCategory);
+  const {
+    services: publicServices,
+    status: servicesStatus,
+    errorMessage: servicesError,
+    refetch: refetchPublicServices,
+  } = usePlaces(serviceCategory, {
+    location,
+    distanceMeters: NEARBY_REPORTS_RADIUS_METERS,
+    nearbyOnly: true,
+  });
+  const areServicesLoading = servicesStatus === 'loading';
   const { places: heritagePlacesRaw } = useHeritage(null);
+  const [recenterTrigger, setRecenterTrigger] = useState(0);
 
   const {
     reports,
@@ -143,6 +182,14 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
       // keep existing map layers cleanly
     }
   }, [location, selectedCity.slug]);
+
+  useEffect(() => {
+    if (route.params?.targetPlace) {
+      setSelectedReport(null);
+      setSelectedEnvPin(null);
+      setSelectedPlace(route.params.targetPlace);
+    }
+  }, [route.params?.targetPlace]);
 
   useEffect(() => {
     requestLocation();
@@ -201,8 +248,18 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
   const handleRetryNearbyPress = useCallback(() => {
     setSelectedReport(null);
     retryNearbyReports();
+    refetchPublicServices();
     loadSmartCityLayers();
-  }, [retryNearbyReports, loadSmartCityLayers]);
+  }, [retryNearbyReports, refetchPublicServices, loadSmartCityLayers]);
+
+  const handleRecenterPress = useCallback(() => {
+    if (location) {
+      setSelectedPlace(undefined);
+      setRecenterTrigger((prev) => prev + 1);
+      return;
+    }
+    requestLocation();
+  }, [location, requestLocation]);
 
   const handleGetDirections = useCallback(async () => {
     if (!selectedPlace?.coordinates || selectedPlace.coordinates.length < 2) {
@@ -274,6 +331,19 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
     selectedCity.latitude,
   ];
 
+  const LAYER_LEGEND_ITEMS = [
+    { key: 'climatePin', label: 'Weather & Modeled AQI Pill', color: theme.colors.primary, shape: 'Pill' },
+    { key: 'aqiStations', label: 'Official AQI Monitoring Stations', color: theme.colors.primary, shape: 'Square' },
+    { key: 'pollution', label: 'Air / Industrial / Smoke Hotspots', color: '#F97316', shape: 'Circle' },
+    { key: 'garbage', label: 'Garbage / Dumping Hotspots', color: '#EAB308', shape: 'Circle' },
+    { key: 'water', label: 'Water Contamination Reports', color: '#06B6D4', shape: 'Circle' },
+    { key: 'waterlogging', label: 'Waterlogging / Flood Risk Reports', color: '#3B82F6', shape: 'Circle' },
+    { key: 'greenSpaces', label: 'Parks & Green Spaces', color: '#22C55E', shape: 'Circle' },
+    { key: 'civicReports', label: 'All Civic Reports', color: '#EF4444', shape: 'Circle' },
+    { key: 'publicServices', label: 'Hospitals & Public Services', color: '#0284C7', shape: 'Circle' },
+    { key: 'heritage', label: 'Heritage Landmarks', color: '#8B5CF6', shape: 'Circle' },
+  ] as const;
+
   return (
     <View style={styles.container}>
       <SerpentisMap
@@ -293,187 +363,164 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
         initialZoom={selectedPlace ? 15 : MAP_TEST_INITIAL_ZOOM}
         targetCoordinate={selectedPlace?.coordinates}
         targetMarkerId={selectedPlace?.id}
+        recenterTrigger={recenterTrigger}
       />
 
       <View
-        style={[styles.topControls, { top: Math.max(insets.top, 16) }]}
+        style={[styles.topControls, { top: Math.max(insets.top, 12) }]}
         pointerEvents="box-none"
       >
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Text style={styles.backButtonIcon}>{'←'}</Text>
-        </Pressable>
+        <View style={styles.topHeaderRow} pointerEvents="box-none">
+          <View style={styles.topLeftGroup} pointerEvents="box-none">
+            {navigation.canGoBack() ? (
+              <IconButton
+                icon="arrow-left"
+                onPress={() => navigation.goBack()}
+                accessibilityLabel="Go back"
+                variant="surface"
+                size="sm"
+              />
+            ) : null}
+            <ChoiceChip
+              label={selectedCity.name}
+              onPress={() => navigation.navigate('CitySelector')}
+              leftIcon="map-pin"
+              rightIcon="chevron-down"
+              size="sm"
+              accessibilityLabel={`Selected city: ${selectedCity.name}. Tap to change`}
+              style={styles.cityChip}
+            />
+          </View>
+
+          <View style={styles.topRightGroup} pointerEvents="box-none">
+            <IconButton
+              icon="layers"
+              onPress={() => setLayersModalVisible(true)}
+              accessibilityLabel="Toggle map layers"
+              variant="surface"
+              active={layersModalVisible}
+              size="sm"
+            />
+            <IconButton
+              icon="navigation"
+              onPress={handleRecenterPress}
+              accessibilityLabel="Center on current location"
+              variant="surface"
+              active={Boolean(location)}
+              size="sm"
+            />
+          </View>
+        </View>
+
+        <View style={styles.filterRow} pointerEvents="box-none">
+          {(
+            [
+              { key: null, label: 'All' },
+              { key: 'hospital', label: 'Hospitals' },
+              { key: 'police', label: 'Police' },
+            ] as const
+          ).map((chip) => (
+            <ChoiceChip
+              key={chip.label}
+              label={chip.label}
+              selected={serviceCategory === chip.key}
+              onPress={() => setServiceCategory(chip.key)}
+              size="sm"
+            />
+          ))}
+        </View>
 
         <View style={styles.statusContainer} pointerEvents="box-none">
-          {status === 'checking' || areReportsLoading ? (
+          {status === 'checking' || areReportsLoading || areServicesLoading ? (
             <View style={styles.statusPill}>
               <ActivityIndicator color={theme.colors.primary} size="small" />
-              <Text style={styles.statusText}>Syncing map...</Text>
+              <Text style={styles.statusText}>
+                {status === 'checking' ? 'Getting location...' : 'Syncing map...'}
+              </Text>
             </View>
           ) : null}
 
           {status === 'unavailable' ? (
             <View style={styles.statusPillError}>
-              <Text style={styles.errorText} numberOfLines={1}>
+              <AppIcon name="alert-circle" size="xs" color={theme.colors.error} />
+              <Text style={styles.errorText} numberOfLines={2}>
                 {message ?? 'GPS Unavailable'}
               </Text>
-              <Pressable onPress={requestLocation} style={styles.retryButton}>
+              <Pressable
+                onPress={requestLocation}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Retry GPS location"
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
+              {canOpenSettings ? (
+                <Pressable
+                  onPress={openLocationSettings}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open device settings"
+                  style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.retryText}>Settings</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
-          {nearbyStatus === 'error' ? (
+          {nearbyStatus === 'error' || servicesStatus === 'error' ? (
             <View style={styles.statusPillError}>
-              <Text style={styles.errorText} numberOfLines={1}>
-                {nearbyError ?? 'Failed to load reports'}
+              <AppIcon name="alert-circle" size="xs" color={theme.colors.error} />
+              <Text style={styles.errorText} numberOfLines={2}>
+                {nearbyError ?? servicesError ?? 'Failed to load nearby data'}
               </Text>
-              <Pressable onPress={handleRetryNearbyPress} style={styles.retryButton}>
+              <Pressable
+                onPress={handleRetryNearbyPress}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Retry nearby search"
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
             </View>
           ) : null}
-
-          <View style={styles.filterRow}>
-            <Pressable
-              onPress={() => setLayersModalVisible(true)}
-              style={[styles.statusPill, styles.layersButton]}
-            >
-              <Text style={[styles.statusText, styles.layersButtonText]}>
-                🗺️ Layers & Legend
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => navigation.navigate('CitySelector')}
-              style={styles.statusPill}
-            >
-              <Text style={styles.statusText}>{selectedCity.name} ▾</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.filterRow}>
-            <Pressable
-              onPress={() => setServiceCategory(null)}
-              style={[
-                styles.statusPill,
-                serviceCategory === null && styles.activeFilterPill,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusText,
-                  serviceCategory === null && styles.activeFilterText,
-                ]}
-              >
-                All
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setServiceCategory('hospital')}
-              style={[
-                styles.statusPill,
-                serviceCategory === 'hospital' && styles.activeFilterPill,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusText,
-                  serviceCategory === 'hospital' && styles.activeFilterText,
-                ]}
-              >
-                Hospitals
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setServiceCategory('police')}
-              style={[
-                styles.statusPill,
-                serviceCategory === 'police' && styles.activeFilterPill,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusText,
-                  serviceCategory === 'police' && styles.activeFilterText,
-                ]}
-              >
-                Police
-              </Text>
-            </Pressable>
-          </View>
         </View>
       </View>
 
-      <Modal
+      <BottomSheet
         visible={layersModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setLayersModalVisible(false)}
+        onClose={() => setLayersModalVisible(false)}
+        title="Map Layers & Legend"
+        subtitle="Toggle telemetry, hazards, and civic markers"
       >
-        <View style={styles.modalBackdrop}>
-          <AppCard style={styles.modalCard}>
-            <View style={styles.previewHeader}>
-              <Text style={styles.previewTitle}>Smart City Map Layers & Legend</Text>
-              <Pressable
-                onPress={() => setLayersModalVisible(false)}
-                style={styles.closeButton}
-              >
-                <Text style={styles.closeIcon}>✕</Text>
-              </Pressable>
-            </View>
-            <ScrollView style={styles.modalScroll}>
-              {(
-                [
-                  { key: 'climatePin', label: 'Weather & Modeled AQI Pill', color: '#00F0FF', shape: 'Pill' },
-                  { key: 'aqiStations', label: 'Official AQI Monitoring Stations', color: '#00F0FF', shape: 'Square' },
-                  { key: 'pollution', label: 'Air / Industrial / Smoke Hotspots', color: '#F97316', shape: 'Circle' },
-                  { key: 'garbage', label: 'Garbage / Dumping Hotspots', color: '#EAB308', shape: 'Circle' },
-                  { key: 'water', label: 'Water Contamination Reports', color: '#06B6D4', shape: 'Circle' },
-                  { key: 'waterlogging', label: 'Waterlogging / Flood Risk Reports', color: '#3B82F6', shape: 'Circle' },
-                  { key: 'greenSpaces', label: 'Parks & Green Spaces', color: '#22C55E', shape: 'Circle' },
-                  { key: 'civicReports', label: 'All Civic Reports', color: '#FFFFFF', shape: 'Circle' },
-                  { key: 'publicServices', label: 'Hospitals & Public Services', color: '#0288D1', shape: 'Circle' },
-                  { key: 'heritage', label: 'Heritage Landmarks', color: '#9C27B0', shape: 'Circle' },
-                ] as const
-              ).map((item) => {
-                const active = layers[item.key];
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => toggleLayer(item.key)}
-                    style={styles.layerToggleRow}
-                  >
-                    <View style={styles.layerLeft}>
-                      <View
-                        style={[
-                          styles.legendDot,
-                          {
-                            backgroundColor: item.color,
-                            borderRadius: item.shape === 'Square' ? 3 : 8,
-                          },
-                        ]}
-                      />
-                      <Text style={styles.layerLabel}>{item.label}</Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.toggleBadge,
-                        active ? styles.toggleOn : styles.toggleOff,
-                      ]}
-                    >
-                      {active ? 'ON' : 'OFF'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </AppCard>
-        </View>
-      </Modal>
+        {LAYER_LEGEND_ITEMS.map((item) => {
+          const active = layers[item.key];
+          return (
+            <Pressable
+              key={item.key}
+              onPress={() => toggleLayer(item.key)}
+              style={styles.layerToggleRow}
+            >
+              <View style={styles.layerLeft}>
+                <View
+                  style={[
+                    styles.legendDot,
+                    item.shape === 'Square' ? styles.legendSquare : styles.legendCircle,
+                    { backgroundColor: item.color },
+                  ]}
+                />
+                <Text style={styles.layerLabel}>{item.label}</Text>
+              </View>
+              <StatusBadge
+                label={active ? 'ON' : 'OFF'}
+                tone={active ? 'primary' : 'neutral'}
+              />
+            </Pressable>
+          );
+        })}
+      </BottomSheet>
 
       {selectedReport || selectedPlace || selectedEnvPin ? (
         <SafeAreaView
@@ -483,62 +530,56 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
         >
           <View pointerEvents="auto" style={styles.previewContainer}>
             {selectedReport ? (
-              <Pressable
+              <AppCard
+                elevation="lg"
+                style={styles.previewCard}
                 onPress={() =>
                   navigation.navigate('ReportDetails', {
                     reportId: selectedReport._id,
                   })
                 }
               >
-                <AppCard elevation="lg" style={styles.previewCard}>
-                  <View style={styles.previewHeader}>
-                    <View style={styles.previewTitleContainer}>
-                      <Text style={styles.previewTitle} numberOfLines={2}>
-                        {selectedReport.title}
-                      </Text>
-                      <View style={styles.metaRow}>
-                        <View style={styles.categoryBadge}>
-                          <Text style={styles.categoryBadgeText}>
-                            {selectedReport.category}
-                          </Text>
-                        </View>
-                        <View style={styles.statusBadge}>
-                          <Text style={styles.statusBadgeText}>
-                            {REPORT_STATUS_LABELS[selectedReport.status] ||
-                              selectedReport.status}
-                          </Text>
-                        </View>
-                        <Text style={styles.dateText}>
-                          • {formatRelativeTime(selectedReport.createdAt)}
-                        </Text>
-                      </View>
-                    </View>
-                    <Pressable
-                      hitSlop={10}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleClosePreviewPress();
-                      }}
-                      style={styles.closeButton}
-                    >
-                      <Text style={styles.closeIcon}>✕</Text>
-                    </Pressable>
-                  </View>
-
-                  {selectedReport.description ? (
-                    <Text style={styles.previewDescription} numberOfLines={2}>
-                      {selectedReport.description}
+                <View style={styles.previewHeader}>
+                  <View style={styles.previewTitleContainer}>
+                    <Text style={styles.previewTitle} numberOfLines={2}>
+                      {selectedReport.title}
                     </Text>
-                  ) : null}
+                    <View style={styles.metaRow}>
+                      <StatusBadge label={selectedReport.category} tone="primary" />
+                      <StatusBadge
+                        label={
+                          REPORT_STATUS_LABELS[selectedReport.status] ||
+                          selectedReport.status
+                        }
+                        tone={REPORT_STATUS_TONE[selectedReport.status] || 'neutral'}
+                      />
+                      <Text style={styles.dateText}>
+                        {formatRelativeTime(selectedReport.createdAt)}
+                      </Text>
+                    </View>
+                  </View>
+                  <IconButton
+                    icon="x"
+                    onPress={handleClosePreviewPress}
+                    accessibilityLabel="Close preview"
+                    size="sm"
+                    variant="surface"
+                  />
+                </View>
 
-                  {selectedReport.images && selectedReport.images[0] ? (
-                    <MapPreviewImage
-                      uri={selectedReport.images[0]}
-                      styles={styles}
-                    />
-                  ) : null}
-                </AppCard>
-              </Pressable>
+                {selectedReport.description ? (
+                  <Text style={styles.previewDescription} numberOfLines={2}>
+                    {selectedReport.description}
+                  </Text>
+                ) : null}
+
+                {selectedReport.images && selectedReport.images[0] ? (
+                  <MapPreviewImage
+                    uri={selectedReport.images[0]}
+                    styles={styles}
+                  />
+                ) : null}
+              </AppCard>
             ) : selectedPlace ? (
               <AppCard elevation="lg" style={styles.previewCard}>
                 <View style={styles.previewHeader}>
@@ -546,24 +587,15 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
                     <Text style={styles.previewTitle} numberOfLines={2}>
                       {selectedPlace.name}
                     </Text>
-                    <View style={styles.metaRow}>
-                      <View style={styles.categoryBadge}>
-                        <Text style={styles.categoryBadgeText}>
-                          {selectedPlace.category}
-                        </Text>
-                      </View>
-                    </View>
+                    <StatusBadge label={selectedPlace.category} tone="info" />
                   </View>
-                  <Pressable
-                    hitSlop={10}
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handleClosePreviewPress();
-                    }}
-                    style={styles.closeButton}
-                  >
-                    <Text style={styles.closeIcon}>✕</Text>
-                  </Pressable>
+                  <IconButton
+                    icon="x"
+                    onPress={handleClosePreviewPress}
+                    accessibilityLabel="Close preview"
+                    size="sm"
+                    variant="surface"
+                  />
                 </View>
                 {selectedPlace.address ? (
                   <Text style={styles.previewDescription} numberOfLines={2}>
@@ -571,27 +603,33 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
                   </Text>
                 ) : null}
                 <View style={styles.placeActionContainer}>
-                  <AppButton label="Get Directions" onPress={handleGetDirections} />
+                  <AppButton
+                    label="Get Directions"
+                    onPress={handleGetDirections}
+                    size="sm"
+                    leftIcon={<AppIcon name="navigation" size="xs" color={theme.colors.onPrimary} />}
+                  />
                 </View>
               </AppCard>
             ) : selectedEnvPin ? (
               <AppCard elevation="lg" style={styles.previewCard}>
                 <View style={styles.previewHeader}>
                   <View style={styles.previewTitleContainer}>
-                    <View style={styles.categoryBadge}>
-                      <Text style={styles.categoryBadgeText}>{selectedEnvPin.badge}</Text>
-                    </View>
-                    <Text style={styles.previewTitle} numberOfLines={2}>
+                    <StatusBadge
+                      label={selectedEnvPin.badge}
+                      colorHex={selectedEnvPin.color}
+                    />
+                    <Text style={styles.previewTitleSpaced} numberOfLines={2}>
                       {selectedEnvPin.title}
                     </Text>
                   </View>
-                  <Pressable
-                    hitSlop={10}
+                  <IconButton
+                    icon="x"
                     onPress={handleClosePreviewPress}
-                    style={styles.closeButton}
-                  >
-                    <Text style={styles.closeIcon}>✕</Text>
-                  </Pressable>
+                    accessibilityLabel="Close preview"
+                    size="sm"
+                    variant="surface"
+                  />
                 </View>
                 <Text style={styles.previewDescription}>{selectedEnvPin.subtitle}</Text>
               </AppCard>
@@ -603,49 +641,64 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
   );
 }
 
-const getStyles = (theme: any) =>
+const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: theme.colors.background },
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
     topControls: {
       position: 'absolute',
       left: theme.spacing.md,
       right: theme.spacing.md,
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
+      gap: 8,
       zIndex: 10,
     },
-    backButton: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      backgroundColor: theme.colors.surface,
+    topHeaderRow: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      elevation: 3,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
+      justifyContent: 'space-between',
+      gap: 8,
     },
-    backButtonIcon: { fontSize: 20, color: theme.colors.text, fontWeight: 'bold' },
-    pressed: { opacity: 0.7 },
-    statusContainer: { flex: 1, alignItems: 'flex-end', gap: 6, marginLeft: theme.spacing.md },
-    filterRow: { flexDirection: 'row', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' },
+    topLeftGroup: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    topRightGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    cityChip: {
+      flexShrink: 1,
+      ...theme.shadows.sm,
+    },
+    statusContainer: {
+      alignItems: 'flex-start',
+      gap: 6,
+    },
+    filterRow: {
+      flexDirection: 'row',
+      gap: 6,
+      flexWrap: 'wrap',
+    },
+    pressed: {
+      opacity: 0.72,
+    },
     statusPill: {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: theme.colors.surface,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
       borderRadius: theme.radius.round,
-      elevation: 2,
       borderWidth: 1,
       borderColor: theme.colors.border,
-      gap: 6,
+      gap: 5,
+      ...theme.shadows.sm,
     },
-    layersButton: { borderColor: theme.colors.primary },
-    layersButtonText: { color: theme.colors.primary, fontWeight: 'bold' },
-    activeFilterPill: { borderColor: theme.colors.primary },
-    activeFilterText: { color: theme.colors.primary },
     statusPillError: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -654,70 +707,117 @@ const getStyles = (theme: any) =>
       paddingVertical: 6,
       borderRadius: theme.radius.round,
       borderWidth: 1,
-      borderColor: '#EF4444',
+      borderColor: theme.colors.error,
       gap: 6,
     },
-    statusText: { fontSize: 11, color: theme.colors.textSecondary, fontWeight: '600' },
-    errorText: { fontSize: 11, color: '#EF4444', maxWidth: 150 },
-    retryButton: { marginLeft: 4, paddingHorizontal: 4 },
-    retryText: { fontSize: 11, color: theme.colors.primary, fontWeight: 'bold' },
-    modalBackdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.65)',
-      justifyContent: 'flex-end',
+    statusText: {
+      fontSize: 12,
+      color: theme.colors.textSecondary,
+      fontWeight: theme.typography.fontWeights.semibold,
     },
-    modalCard: { padding: theme.spacing.md, maxHeight: '72%', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-    modalScroll: { marginTop: 10 },
+    errorText: {
+      fontSize: 12,
+      color: theme.colors.error,
+      flexShrink: 1,
+      maxWidth: 220,
+    },
+    retryButton: {
+      marginLeft: 2,
+      paddingHorizontal: 4,
+    },
+    retryText: {
+      fontSize: 12,
+      color: theme.colors.primary,
+      fontWeight: theme.typography.fontWeights.bold,
+    },
     layerToggleRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingVertical: 10,
+      paddingVertical: 12,
       borderBottomWidth: 1,
       borderBottomColor: theme.colors.border,
     },
-    layerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-    legendDot: { width: 14, height: 14, borderWidth: 1.5, borderColor: '#FFFFFF' },
-    layerLabel: { fontSize: 13, color: theme.colors.text },
-    toggleBadge: { fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-    toggleOn: { color: theme.colors.primary, backgroundColor: theme.colors.primarySoft },
-    toggleOff: { color: theme.colors.textTertiary, backgroundColor: theme.colors.background },
-    previewOverlay: { ...(StyleSheet.absoluteFill as any), justifyContent: 'flex-end', zIndex: 20 },
-    previewContainer: { padding: theme.spacing.md, paddingBottom: theme.spacing.xl },
-    previewCard: { padding: theme.spacing.md },
-    previewHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-    previewTitleContainer: { flex: 1, marginRight: theme.spacing.md },
-    previewTitle: { fontSize: 16, fontWeight: 'bold', color: theme.colors.text, marginBottom: 4 },
-    metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-    categoryBadge: {
-      backgroundColor: theme.colors.primarySoft,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 6,
-      alignSelf: 'flex-start',
-      marginBottom: 4,
-    },
-    categoryBadgeText: { fontSize: 10, fontWeight: 'bold', color: theme.colors.primary },
-    statusBadge: {
-      backgroundColor: theme.colors.background,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 6,
-    },
-    statusBadgeText: { fontSize: 10, fontWeight: '600', color: theme.colors.textSecondary },
-    dateText: { fontSize: 10, color: theme.colors.textTertiary },
-    closeButton: {
-      width: 32,
-      height: 32,
+    layerLeft: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.background,
-      borderRadius: 16,
+      gap: 10,
+      flex: 1,
+      paddingRight: theme.spacing.sm,
     },
-    closeIcon: { fontSize: 14, color: theme.colors.textSecondary, fontWeight: 'bold' },
-    previewDescription: { marginTop: 6, fontSize: 13, color: theme.colors.textSecondary, lineHeight: 19 },
-    previewImage: { width: '100%', height: 120, marginTop: 10, borderRadius: 8 },
-    placeActionContainer: { marginTop: 10 },
+    legendDot: {
+      width: 14,
+      height: 14,
+      borderWidth: 1.5,
+      borderColor: theme.colors.white,
+    },
+    legendSquare: {
+      borderRadius: 4,
+    },
+    legendCircle: {
+      borderRadius: 8,
+    },
+    layerLabel: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.text,
+      fontWeight: theme.typography.fontWeights.medium,
+    },
+    previewOverlay: {
+      ...(StyleSheet.absoluteFill as object),
+      justifyContent: 'flex-end',
+      zIndex: 20,
+    },
+    previewContainer: {
+      padding: theme.spacing.md,
+      paddingBottom: theme.spacing.md,
+    },
+    previewCard: {
+      padding: theme.spacing.md,
+    },
+    previewHeader: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+    },
+    previewTitleContainer: {
+      flex: 1,
+      marginRight: theme.spacing.sm,
+    },
+    previewTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: 6,
+    },
+    previewTitleSpaced: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginTop: 6,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    dateText: {
+      fontSize: 11,
+      color: theme.colors.textTertiary,
+    },
+    previewDescription: {
+      marginTop: 8,
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+      lineHeight: 19,
+    },
+    previewImage: {
+      width: '100%',
+      height: 120,
+      marginTop: 10,
+      borderRadius: theme.radius.md,
+    },
+    placeActionContainer: {
+      marginTop: theme.spacing.md,
+    },
   });

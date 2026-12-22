@@ -1,16 +1,15 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   Modal,
   View,
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   Linking,
   Alert,
   TextInput,
-  ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Report } from '../../types/report';
 import {
   OFFICIAL_FOOD_SAFETY_CHANNELS,
@@ -20,13 +19,21 @@ import {
 } from '../../constants/foodSafetyChannels';
 import { generateComplaintDossier } from '../../utils/complaintDossier';
 import { updateOfficialFilingRequest } from '../../api/reports';
+import type { ThemeTokens } from '../../theme/themes';
+import AppIcon from '../Icon/AppIcon';
+import AppButton from '../Button/AppButton';
+import { ButtonGroup } from '../Button/ButtonGroup';
+import ChoiceChip from '../Button/ChoiceChip';
+import AppInput from '../Input/AppInput';
+import AppCard from '../Card/AppCard';
+import { StatusBadge } from '../Status/StatusIndicator';
 
 interface OfficialChannelsModalProps {
   visible: boolean;
   onClose: () => void;
   report: Report;
   onFilingUpdated: (updatedReport: Report) => void;
-  theme: any;
+  theme: ThemeTokens;
 }
 
 export default function OfficialChannelsModal({
@@ -36,6 +43,7 @@ export default function OfficialChannelsModal({
   onFilingUpdated,
   theme,
 }: OfficialChannelsModalProps) {
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [activeTab, setActiveTab] = useState<'channels' | 'dossier' | 'record'>('channels');
   const [docketNumber, setDocketNumber] = useState(
     report.foodSafetyDetails?.officialFiling?.docketNumber || '',
@@ -91,8 +99,9 @@ export default function OfficialChannelsModal({
       } else {
         Alert.alert('Error', response.message || 'Failed to update official complaint record.');
       }
-    } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Network error.';
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } }; message?: string };
+      const msg = apiErr.response?.data?.message || apiErr.message || 'Network error.';
       Alert.alert('Error', msg);
     } finally {
       setIsSubmittingRecord(false);
@@ -103,452 +112,319 @@ export default function OfficialChannelsModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
-      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        {/* Header */}
-        <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.header}>
           <View style={styles.headerTitleContainer}>
-            <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
-              Official Complaint Guide
-            </Text>
-            <Text style={[styles.headerSubtitle, { color: theme.colors.textSecondary }]}>
+            <Text style={styles.headerTitle}>Official Complaint Guide</Text>
+            <Text style={styles.headerSubtitle}>
               Statutory Channels & Evidence Dossier
             </Text>
           </View>
-          <Pressable onPress={onClose} style={styles.closeButton}>
-            <Text style={[styles.closeButtonText, { color: theme.colors.primary }]}>Done</Text>
-          </Pressable>
+          <AppButton
+            label="Done"
+            onPress={onClose}
+            variant="tertiary"
+            size="sm"
+            fullWidth={false}
+          />
         </View>
 
-        {/* Tab Bar */}
-        <View style={[styles.tabBar, { borderBottomColor: theme.colors.border }]}>
-          <Pressable
-            style={[
-              styles.tabItem,
-              activeTab === 'channels' && [styles.activeTabItem, { borderColor: theme.colors.primary }],
-            ]}
-            onPress={() => setActiveTab('channels')}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                { color: activeTab === 'channels' ? theme.colors.primary : theme.colors.textSecondary },
-              ]}
-            >
-              Portals & Hotlines
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.tabItem,
-              activeTab === 'dossier' && [styles.activeTabItem, { borderColor: theme.colors.primary }],
-            ]}
-            onPress={() => setActiveTab('dossier')}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                { color: activeTab === 'dossier' ? theme.colors.primary : theme.colors.textSecondary },
-              ]}
-            >
-              Complaint Dossier
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.tabItem,
-              activeTab === 'record' && [styles.activeTabItem, { borderColor: theme.colors.primary }],
-            ]}
-            onPress={() => setActiveTab('record')}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                { color: activeTab === 'record' ? theme.colors.primary : theme.colors.textSecondary },
-              ]}
-            >
-              Log Docket #
-            </Text>
-          </Pressable>
+        <View style={styles.tabBar}>
+          {(
+            [
+              { key: 'channels', label: 'Portals' },
+              { key: 'dossier', label: 'Dossier' },
+              { key: 'record', label: 'Log Docket' },
+            ] as const
+          ).map((t) => (
+            <ChoiceChip
+              key={t.key}
+              label={t.label}
+              selected={activeTab === t.key}
+              onPress={() => setActiveTab(t.key)}
+              size="sm"
+              style={styles.tabChip}
+            />
+          ))}
         </View>
 
-        {/* Tab Content */}
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          {/* Statutory Disclaimer Card */}
-          <View
-            style={[
-              styles.disclaimerCard,
-              { backgroundColor: theme.colors.card, borderColor: '#F59E0B' },
-            ]}
-          >
-            <Text style={styles.disclaimerHeader}>⚠️ Official Authority Disclaimer</Text>
-            <Text style={[styles.disclaimerText, { color: theme.colors.textSecondary }]}>
-              {OFFICIAL_GOVERNMENT_DISCLAIMER}
-            </Text>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.disclaimerCard}>
+            <View style={styles.disclaimerHeaderRow}>
+              <AppIcon name="alert-triangle" size="sm" color={theme.colors.warning} />
+              <Text style={styles.disclaimerHeader}>Official Authority Disclaimer</Text>
+            </View>
+            <Text style={styles.disclaimerText}>{OFFICIAL_GOVERNMENT_DISCLAIMER}</Text>
           </View>
 
-          {activeTab === 'channels' && (
+          {activeTab === 'channels' ? (
             <View>
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
-                Authorized Statutory Portals
-              </Text>
+              <Text style={styles.sectionTitle}>Authorized Statutory Portals</Text>
               {OFFICIAL_FOOD_SAFETY_CHANNELS.map((channel: OfficialChannel) => (
-                <View
-                  key={channel.id}
-                  style={[styles.channelCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}
-                >
+                <AppCard key={channel.id} style={styles.channelCard}>
                   <View style={styles.channelHeader}>
-                    <Text style={[styles.channelName, { color: theme.colors.text }]}>
-                      {channel.name}
-                    </Text>
-                    <View style={styles.badgeContainer}>
-                      <Text style={styles.badgeText}>{channel.badge}</Text>
-                    </View>
+                    <Text style={styles.channelName}>{channel.name}</Text>
+                    <StatusBadge label={channel.badge} tone="info" />
                   </View>
 
-                  <Text style={[styles.authorityText, { color: theme.colors.textSecondary }]}>
-                    {channel.authority}
-                  </Text>
-                  <Text style={[styles.channelDesc, { color: theme.colors.text }]}>
-                    {channel.description}
+                  <Text style={styles.authorityText}>{channel.authority}</Text>
+                  <Text style={styles.channelDesc}>{channel.description}</Text>
+
+                  <Text style={styles.recommendedLabel}>
+                    Best for: <Text style={styles.recommendedValue}>{channel.recommendedFor}</Text>
                   </Text>
 
-                  <View style={styles.recommendedContainer}>
-                    <Text style={[styles.recommendedLabel, { color: theme.colors.textSecondary }]}>
-                      Best for: <Text style={styles.recommendedValue}>{channel.recommendedFor}</Text>
-                    </Text>
-                  </View>
-
-                  <View style={styles.actionButtonsRow}>
-                    {channel.url && (
-                      <Pressable
-                        style={[styles.actionBtn, { backgroundColor: theme.colors.primary }]}
+                  <ButtonGroup style={styles.actionButtonsRow}>
+                    {channel.url ? (
+                      <AppButton
+                        label="Open Portal"
                         onPress={() => handleOpenLink(channel.url)}
-                      >
-                        <Text style={styles.actionBtnText}>Open Portal ↗</Text>
-                      </Pressable>
-                    )}
-                    {channel.phone && (
-                      <Pressable
-                        style={[styles.actionBtn, styles.callBtn]}
+                        size="sm"
+                        fullWidth={false}
+                        style={styles.channelActionBtn}
+                        rightIcon={<AppIcon name="external-link" size="xs" color={theme.colors.onPrimary} />}
+                      />
+                    ) : null}
+                    {channel.phone ? (
+                      <AppButton
+                        label={`Call ${channel.phone}`}
                         onPress={() => handleCallPhone(channel.phone)}
-                      >
-                        <Text style={styles.actionBtnText}>Call {channel.phone} 📞</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
+                        variant="outline"
+                        size="sm"
+                        fullWidth={false}
+                        style={styles.channelActionBtn}
+                        leftIcon={<AppIcon name="phone" size="xs" color={theme.colors.primary} />}
+                      />
+                    ) : null}
+                  </ButtonGroup>
+                </AppCard>
               ))}
 
-              <View style={[styles.checklistCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
-                <Text style={[styles.checklistTitle, { color: theme.colors.text }]}>
-                  📋 Evidence Required by Regulators
-                </Text>
+              <AppCard style={styles.checklistCard}>
+                <View style={styles.checklistTitleRow}>
+                  <AppIcon name="file-text" size="sm" color={theme.colors.primary} />
+                  <Text style={styles.checklistTitle}>Evidence Required by Regulators</Text>
+                </View>
                 {FILING_EVIDENCE_CHECKLIST.map((item, idx) => (
                   <View key={idx} style={styles.checklistItem}>
-                    <Text style={[styles.checklistBullet, { color: theme.colors.primary }]}>✓</Text>
-                    <Text style={[styles.checklistText, { color: theme.colors.textSecondary }]}>
-                      {item}
-                    </Text>
+                    <AppIcon name="check" size="xs" color={theme.colors.primary} />
+                    <Text style={styles.checklistText}>{item}</Text>
                   </View>
                 ))}
-              </View>
+              </AppCard>
             </View>
-          )}
+          ) : null}
 
-          {activeTab === 'dossier' && (
+          {activeTab === 'dossier' ? (
             <View>
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
-                Standardized Complaint Dossier
-              </Text>
-              <Text style={[styles.sectionSubtitle, { color: theme.colors.textSecondary }]}>
+              <Text style={styles.sectionTitle}>Standardized Complaint Dossier</Text>
+              <Text style={styles.sectionSubtitle}>
                 Use this structured evidence sheet when submitting your complaint into statutory portals.
               </Text>
 
-              <View
-                style={[
-                  styles.dossierBox,
-                  { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-                ]}
-              >
+              <AppCard style={styles.dossierBox}>
                 <TextInput
                   value={dossierText}
                   multiline
                   editable={false}
                   selectTextOnFocus
-                  style={[styles.dossierInput, { color: theme.colors.text }]}
+                  style={styles.dossierInput}
                 />
-              </View>
+              </AppCard>
             </View>
-          )}
+          ) : null}
 
-          {activeTab === 'record' && (
+          {activeTab === 'record' ? (
             <View>
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
-                Record Official Government Reference
-              </Text>
-              <Text style={[styles.sectionSubtitle, { color: theme.colors.textSecondary }]}>
-                If you have lodged a formal complaint on FSSAI FoSCoS or NCH, record your official docket number below to track progress alongside the community.
+              <Text style={styles.sectionTitle}>Record Official Reference</Text>
+              <Text style={styles.sectionSubtitle}>
+                If you have lodged a formal complaint on FSSAI FoSCoS or NCH, record your official docket number below.
               </Text>
 
-              <View
-                style={[
-                  styles.formCard,
-                  { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-                ]}
-              >
-                <Text style={[styles.inputLabel, { color: theme.colors.text }]}>
-                  Filing Channel / Authority
-                </Text>
-                <TextInput
+              <AppCard>
+                <AppInput
+                  label="Filing Channel / Authority"
                   value={channelName}
                   onChangeText={setChannelName}
                   placeholder="e.g. FSSAI Food Safety Connect / NCH 1915"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={[styles.textInput, { color: theme.colors.text, borderColor: theme.colors.border }]}
                 />
-
-                <Text style={[styles.inputLabel, styles.inputLabelSpaced, { color: theme.colors.text }]}>
-                  Official Docket / Reference Number *
-                </Text>
-                <TextInput
+                <AppInput
+                  label="Official Docket / Reference Number *"
                   value={docketNumber}
                   onChangeText={setDocketNumber}
                   placeholder="e.g. FSSAI-2026-98124 or Docket #1915"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={[styles.textInput, { color: theme.colors.text, borderColor: theme.colors.border }]}
                 />
-
-                <Pressable
-                  style={[styles.saveRecordBtn, { backgroundColor: theme.colors.primary }]}
+                <AppButton
+                  label="Save Official Reference"
                   onPress={handleSaveOfficialRecord}
+                  loading={isSubmittingRecord}
                   disabled={isSubmittingRecord}
-                >
-                  {isSubmittingRecord ? (
-                    <ActivityIndicator color="#FFF" />
-                  ) : (
-                    <Text style={styles.saveRecordBtnText}>Save Official Reference</Text>
-                  )}
-                </Pressable>
-              </View>
+                />
+              </AppCard>
             </View>
-          )}
+          ) : null}
         </ScrollView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-  },
-  headerTitleContainer: {
-    flex: 1,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  closeButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  closeButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  tabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-  },
-  tabItem: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  activeTabItem: {
-    borderBottomWidth: 2,
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  disclaimerCard: {
-    borderWidth: 1.5,
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 16,
-  },
-  disclaimerHeader: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#D97706',
-    marginBottom: 6,
-  },
-  disclaimerText: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  sectionSubtitle: {
-    fontSize: 12,
-    marginBottom: 14,
-    lineHeight: 17,
-  },
-  channelCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 14,
-  },
-  channelHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  channelName: {
-    fontSize: 15,
-    fontWeight: '700',
-    flex: 1,
-  },
-  badgeContainer: {
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  badgeText: {
-    fontSize: 11,
-    color: '#3B82F6',
-    fontWeight: '600',
-  },
-  authorityText: {
-    fontSize: 11,
-    marginBottom: 8,
-  },
-  channelDesc: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  recommendedContainer: {
-    marginBottom: 12,
-  },
-  recommendedLabel: {
-    fontSize: 12,
-  },
-  actionButtonsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  actionBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  callBtn: {
-    backgroundColor: '#059669',
-  },
-  actionBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  checklistCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 6,
-  },
-  checklistTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  checklistItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-    gap: 8,
-  },
-  checklistBullet: {
-    fontWeight: '800',
-    fontSize: 14,
-  },
-  checklistText: {
-    fontSize: 12,
-    flex: 1,
-    lineHeight: 17,
-  },
-  dossierBox: {
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
-    marginTop: 6,
-  },
-  dossierInput: {
-    fontSize: 12,
-    fontFamily: 'monospace',
-    lineHeight: 18,
-  },
-  formCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 16,
-    marginTop: 6,
-  },
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  inputLabelSpaced: {
-    marginTop: 14,
-  },
-  recommendedValue: {
-    fontWeight: '600',
-  },
-  textInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  saveRecordBtn: {
-    marginTop: 18,
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  saveRecordBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.sm,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.border,
+    },
+    headerTitleContainer: {
+      flex: 1,
+    },
+    headerTitle: {
+      fontSize: theme.typography.fontSizes.lg,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    headerSubtitle: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    tabBar: {
+      flexDirection: 'row',
+      padding: theme.spacing.sm,
+      gap: theme.spacing.xs,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.border,
+    },
+    tabChip: {
+      flex: 1,
+      borderRadius: theme.radius.md,
+    },
+    channelActionBtn: {
+      flex: 1,
+    },
+    scrollContent: {
+      padding: theme.spacing.md,
+      paddingBottom: theme.spacing.xxl,
+    },
+    disclaimerCard: {
+      backgroundColor: theme.colors.warningSoft,
+      borderWidth: 1,
+      borderColor: theme.colors.warning + '66',
+      borderRadius: theme.radius.lg,
+      padding: theme.spacing.md,
+      marginBottom: theme.spacing.md,
+    },
+    disclaimerHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 6,
+    },
+    disclaimerHeader: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.warning,
+    },
+    disclaimerText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      lineHeight: 18,
+    },
+    sectionTitle: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: 4,
+    },
+    sectionSubtitle: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginBottom: theme.spacing.md,
+      lineHeight: 18,
+    },
+    channelCard: {
+      marginBottom: theme.spacing.md,
+    },
+    channelHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: theme.spacing.sm,
+      marginBottom: 4,
+    },
+    channelName: {
+      fontSize: theme.typography.fontSizes.md,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      flex: 1,
+    },
+    authorityText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textTertiary,
+      marginBottom: 8,
+    },
+    channelDesc: {
+      fontSize: theme.typography.fontSizes.sm,
+      color: theme.colors.textSecondary,
+      lineHeight: 20,
+      marginBottom: 10,
+    },
+    recommendedLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginBottom: 12,
+    },
+    recommendedValue: {
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.text,
+    },
+    actionButtonsRow: {
+      flexDirection: 'row',
+      gap: theme.spacing.sm,
+      flexWrap: 'wrap',
+    },
+    checklistCard: {
+      marginTop: theme.spacing.xs,
+    },
+    checklistTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 10,
+    },
+    checklistTitle: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    checklistItem: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      marginBottom: 8,
+      gap: 8,
+    },
+    checklistText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      flex: 1,
+      lineHeight: 18,
+    },
+    dossierBox: {
+      marginTop: 6,
+    },
+    dossierInput: {
+      fontSize: 12,
+      fontFamily: 'monospace',
+      lineHeight: 18,
+      color: theme.colors.text,
+    },
+  });

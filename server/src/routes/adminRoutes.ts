@@ -2,6 +2,8 @@ import { Router } from "express";
 
 import { authMiddleware } from "../middleware/authMiddleware.js";
 import { adminMiddleware } from "../middleware/adminMiddleware.js";
+import { authorizeRoles } from "../middleware/roleMiddleware.js";
+import { createRateLimiter } from "../middleware/rateLimitMiddleware.js";
 import { deletePlace } from "../controllers/placeController.js";
 
 import { deleteService } from "../controllers/publicServiceController.js";
@@ -10,6 +12,7 @@ import {
   getAllUsers,
   getAllReports,
   deleteReport,
+  verifySmtpDiagnostics,
 } from "../controllers/adminController.js";
 
 import {
@@ -17,9 +20,25 @@ import {
 } from "../controllers/reportController.js";
 
 const router = Router();
+const smtpVerifyLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keyPrefix: "admin-smtp-verify",
+  message: "Too many SMTP verification requests. Please wait before trying again.",
+});
 
-// Protect all admin routes
+// Authenticate all admin routes first
 router.use(authMiddleware);
+
+// Strictly admin-only SMTP live connectivity & auth diagnostics (moderators receive 403)
+router.post(
+  "/diagnostics/smtp/verify",
+  authorizeRoles("admin"),
+  smtpVerifyLimiter,
+  verifySmtpDiagnostics,
+);
+
+// Remaining moderation/admin routes allow admin or moderator roles
 router.use(adminMiddleware);
 router.delete("/places/:id", deletePlace);
 

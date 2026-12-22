@@ -1,33 +1,36 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import React, { useCallback, useMemo, useState } from 'react';
+import { StyleSheet } from 'react-native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
+import Screen from '../components/Screen/Screen';
+import AppCard from '../components/Card/AppCard';
 import AuthHeader from '../components/AuthHeader/AuthHeader';
 import AuthField from '../components/AuthField/AuthField';
 import AuthButton from '../components/AuthButton/AuthButton';
+import AppIcon from '../components/Icon/AppIcon';
 import {
   AuthServiceError,
   resetPassword,
 } from '../services/authService';
 
-type ResetPasswordScreenProps = NativeStackScreenProps<
+type ResetPasswordScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
   'ResetPassword'
 >;
+
+interface ResetPasswordScreenProps {
+  navigation: ResetPasswordScreenNavigationProp;
+  route: { params: { resetToken: string } };
+}
 
 export default function ResetPasswordScreen({
   navigation,
   route,
 }: ResetPasswordScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -74,76 +77,61 @@ export default function ResetPasswordScreen({
   }, [confirmPassword, navigation, newPassword, route.params.resetToken]);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <AuthHeader
-          title="Set New Password"
-          subtitle="Choose a strong password you haven't used before."
-          onBackPress={handleBackPress}
+    <Screen scrollable keyboardAvoiding padded contentContainerStyle={styles.scrollContent}>
+      <AuthHeader
+        title="Set New Password"
+        subtitle="Choose a strong password you haven't used before."
+        onBackPress={handleBackPress}
+      />
+
+      <AppCard elevation="md" style={styles.card}>
+        <AuthField
+          label="New Password"
+          placeholder="At least 8 characters"
+          value={newPassword}
+          onChangeText={setNewPassword}
+          isPassword
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          leftIcon={<AppIcon name="lock" size="sm" color={theme.colors.textTertiary} />}
         />
 
-        <View style={styles.card}>
-          <AuthField
-            label="New Password"
-            placeholder="••••••••"
-            value={newPassword}
-            onChangeText={setNewPassword}
-            isPassword
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-          />
+        <AuthField
+          label="Confirm New Password"
+          placeholder="Re-enter your new password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          isPassword
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!isSubmitting}
+          errorMessage={error ?? undefined}
+          leftIcon={<AppIcon name="shield-check" size="sm" color={theme.colors.textTertiary} />}
+        />
 
-          <AuthField
-            label="Confirm New Password"
-            placeholder="••••••••"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            isPassword
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-            errorMessage={error ?? undefined}
-          />
-
-          <AuthButton
-            label="Reset Password"
-            onPress={handleResetPress}
-            loading={isSubmitting}
-            style={styles.resetButton}
-          />
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <AuthButton
+          label="Reset Password"
+          onPress={handleResetPress}
+          loading={isSubmitting}
+          loadingLabel="Updating Password..."
+          style={styles.resetButton}
+        />
+      </AppCard>
+    </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.xxl,
-    paddingVertical: theme.spacing.xxxl,
-  },
-  card: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing.xl,
-  },
-  resetButton: {
-    marginTop: theme.spacing.sm,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      justifyContent: 'center',
+      paddingVertical: theme.spacing.xl,
+    },
+    card: {
+      padding: theme.spacing.lg,
+    },
+    resetButton: {
+      marginTop: theme.spacing.xs,
+    },
+  });

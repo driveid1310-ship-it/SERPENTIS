@@ -18,12 +18,17 @@ module.exports = {
   PermissionsAndroid: {
     PERMISSIONS: {
       ACCESS_FINE_LOCATION: 'ACCESS_FINE_LOCATION',
+      ACCESS_COARSE_LOCATION: 'ACCESS_COARSE_LOCATION',
       CAMERA: 'CAMERA',
       POST_NOTIFICATIONS: 'android.permission.POST_NOTIFICATIONS',
     },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied', NEVER_ASK_AGAIN: 'never_ask_again' },
     check: jest.fn(async () => true),
     request: jest.fn(async () => 'granted'),
+    requestMultiple: jest.fn(async () => ({
+      ACCESS_FINE_LOCATION: 'granted',
+      ACCESS_COARSE_LOCATION: 'granted',
+    })),
   },
   StyleSheet: {
     create: (styles) => styles,
@@ -41,6 +46,16 @@ module.exports = {
   Modal: createMockComponent('Modal'),
   KeyboardAvoidingView: createMockComponent('KeyboardAvoidingView'),
   SafeAreaView: createMockComponent('SafeAreaView'),
+  StatusBar: createMockComponent('StatusBar'),
+  Dimensions: { get: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }) },
   Alert: { alert: jest.fn() },
-  Linking: { openURL: jest.fn(async () => true) },
+  Linking: {
+    openURL: jest.fn(async () => true),
+    canOpenURL: jest.fn(async () => true),
+    openSettings: jest.fn(async () => true),
+  },
+  AppState: {
+    currentState: 'active',
+    addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
 };

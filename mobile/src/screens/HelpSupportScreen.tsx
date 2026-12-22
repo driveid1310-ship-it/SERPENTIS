@@ -1,11 +1,13 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import AppCard from '../components/Card/AppCard';
 import Header from '../components/Header/Header';
 import Screen from '../components/Screen/Screen';
+import AppIcon from '../components/Icon/AppIcon';
 import { useTheme } from '../context/ThemeContext';
+import type { ThemeTokens } from '../theme/themes';
 
 type HelpSupportScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -20,37 +22,32 @@ const HELP_ITEMS = [
   {
     question: 'Reporting an issue',
     answer:
-      'Choose a category and severity, describe the issue, and attach a location. A photo is optional.',
+      'Choose a civic or environmental category, select severity, describe the issue, and attach your location. Adding a photo is optional.',
   },
   {
     question: 'Adding a location',
     answer:
-      'Use Current Location on the report form and allow location access when prompted. A location is required to submit a report.',
+      'Tap Use Current Location on the report form and allow GPS access when prompted. Accurate coordinates help map issues to your neighborhood.',
   },
   {
-    question: 'Using SOS',
+    question: 'Using Emergency SOS',
     answer:
-      'Open SOS, choose an available service, and review the number before your device opens the phone dialer.',
+      'Open SOS from Quick Actions to dial official India emergency helplines directly or broadcast an emergency alert with your coordinates.',
   },
   {
     question: 'Heritage places',
     answer:
-      'Browse places in Heritage, save favorites, and submit a review from a place screen.',
+      'Browse local heritage landmarks, save favorites, and submit ratings and visitor reviews.',
   },
   {
-    question: 'Notifications',
+    question: 'Climate & AQI insights',
     answer:
-      'Open Notifications from your profile to view account updates. Notification preference controls are not connected in this build.',
+      'Switch cities anytime using the city selector pill to inspect Open-Meteo weather forecasts, CPCB NAQI breakdowns, and climate risk advisories.',
   },
   {
     question: 'Account and password reset',
     answer:
-      'Use Forgot Password to request a one-time verification code by email, verify it, and set a new password.',
-  },
-  {
-    question: 'Report photos',
-    answer:
-      'Photo uploads can fail. Retry the upload, or remove the photo and submit the report without an image.',
+      'Use Forgot Password on the login screen to receive a 6-digit verification code by email and set a new password.',
   },
 ];
 
@@ -58,71 +55,89 @@ export default function HelpSupportScreen({
   navigation,
 }: HelpSupportScreenProps) {
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const handleBackPress = useCallback(() => {
     navigation.goBack();
   }, [navigation]);
 
   return (
-    <Screen scrollable keyboardAvoiding={false}>
+    <Screen scrollable keyboardAvoiding={false} padded>
       <Header
         title="Help & Support"
-        subtitle="Guidance for using SERPENTIS."
+        subtitle="Guidance for using SERPENTIS"
         onBackPress={handleBackPress}
       />
 
-      <View style={styles.section}>
-        <AppCard elevation="sm" padded={false}>
-          {HELP_ITEMS.map((item, index) => (
-            <View key={item.question}>
-              <View style={styles.helpItem}>
+      <AppCard elevation="sm" padded={false} style={styles.card}>
+        {HELP_ITEMS.map((item, index) => (
+          <View key={item.question}>
+            <View style={styles.helpItem}>
+              <View style={styles.questionRow}>
+                <AppIcon name="help-circle" size="sm" color={theme.colors.primary} />
                 <Text style={styles.question}>{item.question}</Text>
-                <Text style={styles.answer}>{item.answer}</Text>
               </View>
-              {index < HELP_ITEMS.length - 1 ? (
-                <View style={styles.divider} />
-              ) : null}
+              <Text style={styles.answer}>{item.answer}</Text>
             </View>
-          ))}
-        </AppCard>
-      </View>
+            {index < HELP_ITEMS.length - 1 ? (
+              <View style={styles.divider} />
+            ) : null}
+          </View>
+        ))}
+      </AppCard>
 
-      <Text style={styles.contactNote}>
-        An official support contact is not configured in this build.
-      </Text>
+      <View style={styles.noteRow}>
+        <AppIcon name="info" size="xs" color={theme.colors.textTertiary} />
+        <Text style={styles.contactNote}>
+          SERPENTIS Community & Climate Intelligence Platform
+        </Text>
+      </View>
     </Screen>
   );
 }
 
-const getStyles = (theme: any) => StyleSheet.create({
-  section: {
-    marginTop: theme.spacing.xl,
-  },
-  helpItem: {
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-  },
-  question: {
-    marginBottom: theme.spacing.xs,
-    color: theme.colors.text,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.semibold,
-  },
-  answer: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.typography.fontSizes.sm,
-    lineHeight: 21,
-  },
-  divider: {
-    height: 1,
-    marginLeft: theme.spacing.lg,
-    backgroundColor: theme.colors.border,
-  },
-  contactNote: {
-    marginTop: theme.spacing.md,
-    marginBottom: theme.spacing.xl,
-    color: theme.colors.textSecondary,
-    fontSize: theme.typography.fontSizes.xs,
-    lineHeight: 18,
-  },
-});
+const createStyles = (theme: ThemeTokens) =>
+  StyleSheet.create({
+    card: {
+      marginTop: theme.spacing.md,
+      overflow: 'hidden',
+    },
+    helpItem: {
+      paddingHorizontal: theme.spacing.md,
+      paddingVertical: theme.spacing.md,
+    },
+    questionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 6,
+    },
+    question: {
+      flex: 1,
+      color: theme.colors.text,
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+    },
+    answer: {
+      color: theme.colors.textSecondary,
+      fontSize: theme.typography.fontSizes.sm,
+      lineHeight: 20,
+      paddingLeft: 24,
+    },
+    divider: {
+      height: 1,
+      marginLeft: theme.spacing.md,
+      backgroundColor: theme.colors.border,
+    },
+    noteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: theme.spacing.lg,
+      marginBottom: theme.spacing.xl,
+    },
+    contactNote: {
+      color: theme.colors.textTertiary,
+      fontSize: theme.typography.fontSizes.xs,
+    },
+  });
