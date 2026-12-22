@@ -1,7 +1,10 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import app from '../src/app.js';
 import {
   createRateLimiter,
@@ -18,6 +21,8 @@ import User from '../src/models/User.js';
 import Notification from '../src/models/Notification.js';
 import {
   cityIntelligenceAIService,
+  isPublicIpAddress,
+  setVisionNetworkHooksForTests,
   validateVisionImageUrl,
 } from '../src/services/ai/CityIntelligenceAIService.js';
 import { indiaLocationService } from '../src/services/location/IndiaLocationService.js';
@@ -213,28 +218,191 @@ describe('SERPENTIS Canonical Badges & Consistency', () => {
   });
 });
 
+interface MockVisionHttpExchange {
+  statusCode: number;
+  headers?: http.IncomingHttpHeaders;
+  bodyChunks?: Buffer[];
+  error?: Error;
+  onOptions?: (info: {
+    url: string;
+    pinnedAddress?: string;
+    pinnedFamily?: number;
+    agent: unknown;
+    autoSelectFamily: unknown;
+  }) => void;
+}
+
+function createMockVisionRequestFn(
+  handler: (url: string, options: https.RequestOptions) => MockVisionHttpExchange,
+): typeof https.request {
+  return ((
+    optionsOrUrl: string | URL | https.RequestOptions,
+    cbOrOptions?:
+      | https.RequestOptions
+      | ((res: http.IncomingMessage) => void),
+    maybeCb?: (res: http.IncomingMessage) => void,
+  ) => {
+    const options =
+      typeof optionsOrUrl === 'object' && !(optionsOrUrl instanceof URL)
+        ? optionsOrUrl
+        : {};
+    const cb =
+      typeof cbOrOptions === 'function' ? cbOrOptions : maybeCb;
+
+    const req = new EventEmitter() as http.ClientRequest & EventEmitter;
+    req.setTimeout = (() => req) as unknown as typeof req.setTimeout;
+    req.destroy = ((err?: Error) => {
+      if (err) req.emit('error', err);
+      return req;
+    }) as unknown as typeof req.destroy;
+    req.end = (() => {
+      queueMicrotask(() => {
+        const protocol = options.protocol || 'https:';
+        const hostHeader =
+          (options.headers as Record<string, string> | undefined)?.Host ||
+          options.hostname ||
+          '';
+        const targetUrl = `${protocol}//${hostHeader}${options.path || '/'}`;
+
+        const finishWithLookup = (
+          pinnedAddress?: string,
+          pinnedFamily?: number,
+        ) => {
+          const exchange = handler(targetUrl, options);
+          exchange.onOptions?.({
+            url: targetUrl,
+            pinnedAddress,
+            pinnedFamily,
+            agent: options.agent,
+            autoSelectFamily: options.autoSelectFamily,
+          });
+
+          if (exchange.error) {
+            req.emit('error', exchange.error);
+            return;
+          }
+
+          const res = new PassThrough() as unknown as http.IncomingMessage;
+          res.statusCode = exchange.statusCode;
+          res.headers = exchange.headers || {};
+          cb?.(res);
+
+          queueMicrotask(() => {
+            for (const chunk of exchange.bodyChunks || []) {
+              (res as unknown as PassThrough).write(chunk);
+            }
+            (res as unknown as PassThrough).end();
+          });
+        };
+
+        if (typeof options.lookup === 'function') {
+          options.lookup(
+            options.hostname || '',
+            { all: false } as any,
+            (err: NodeJS.ErrnoException | null, address: string | any[], family?: number) => {
+              if (err) {
+                req.emit('error', err);
+                return;
+              }
+              finishWithLookup(
+                typeof address === 'string' ? address : address?.[0]?.address,
+                family,
+              );
+            },
+          );
+        } else {
+          finishWithLookup();
+        }
+      });
+      return req;
+    }) as unknown as typeof req.end;
+
+    return req as unknown as http.ClientRequest;
+  }) as unknown as typeof https.request;
+}
+
 describe('SERPENTIS Multimodal AI Vision & SSRF Guards', () => {
   const originalFetch = globalThis.fetch;
   const origProvider = process.env.AI_PROVIDER;
   const origGeminiKey = process.env.GEMINI_API_KEY;
+  const origOpenAiKey = process.env.OPENAI_API_KEY;
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    setVisionNetworkHooksForTests(null);
     if (origProvider === undefined) delete process.env.AI_PROVIDER;
     else process.env.AI_PROVIDER = origProvider;
     if (origGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = origGeminiKey;
+    if (origOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = origOpenAiKey;
   });
 
-  it('rejects private/loopback/invalid URLs to prevent SSRF', () => {
-    assert.throws(() => validateVisionImageUrl(''));
-    assert.throws(() => validateVisionImageUrl('file:///etc/passwd'));
-    assert.throws(() => validateVisionImageUrl('http://localhost:5000/img.png'));
-    assert.throws(() => validateVisionImageUrl('http://127.0.0.1/img.png'));
-    assert.throws(() => validateVisionImageUrl('http://169.254.169.254/latest'));
-    assert.throws(() => validateVisionImageUrl('http://192.168.1.5/test.jpg'));
-    const valid = validateVisionImageUrl('https://res.cloudinary.com/demo/image/upload/sample.jpg');
-    assert.equal(valid.hostname, 'res.cloudinary.com');
+  it('rejects private, loopback, link-local, unique-local, IPv4-mapped IPv6, and invalid URLs', () => {
+    const blockedUrls = [
+      '',
+      'not-a-url',
+      'file:///etc/passwd',
+      'ftp://res.cloudinary.com/demo/sample.jpg',
+      'javascript:alert(1)',
+      'data:image/png;base64,iVBORw0KGgo=',
+      'https://user:secret@res.cloudinary.com/demo/sample.jpg',
+      'http://localhost:5000/img.png',
+      'http://sub.localhost/img.png',
+      'http://service.internal/img.png',
+      'http://printer.local/img.png',
+      'http://127.0.0.1/img.png',
+      'http://2130706433/img.png',
+      'http://0.0.0.0/img.png',
+      'http://10.0.0.1/img.png',
+      'http://172.16.0.1/img.png',
+      'http://192.168.1.1/img.png',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://100.64.0.1/img.png',
+      'http://224.0.0.1/img.png',
+      'http://255.255.255.255/img.png',
+      'http://[::1]/img.png',
+      'http://[::]/img.png',
+      'http://[fc00::1]/img.png',
+      'http://[fd00::1]/img.png',
+      'http://[fe80::1]/img.png',
+      'http://[::ffff:127.0.0.1]/img.png',
+      'http://[::ffff:10.0.0.1]/img.png',
+      'http://[::ffff:169.254.169.254]/latest',
+      'http://[::ffff:192.168.1.1]/img.png',
+    ];
+
+    for (const candidate of blockedUrls) {
+      assert.throws(
+        () => validateVisionImageUrl(candidate),
+        `Expected blocked URL to throw: ${candidate}`,
+      );
+    }
+
+    // Direct numeric IP guard checks including zone IDs and IPv4-mapped IPv6
+    assert.equal(isPublicIpAddress('127.0.0.1'), false);
+    assert.equal(isPublicIpAddress('10.0.0.1'), false);
+    assert.equal(isPublicIpAddress('192.168.1.1'), false);
+    assert.equal(isPublicIpAddress('169.254.169.254'), false);
+    assert.equal(isPublicIpAddress('::1'), false);
+    assert.equal(isPublicIpAddress('fc00::1'), false);
+    assert.equal(isPublicIpAddress('fd00::1'), false);
+    assert.equal(isPublicIpAddress('fe80::1'), false);
+    assert.equal(isPublicIpAddress('fe80::1%eth0'), false);
+    assert.equal(isPublicIpAddress('::ffff:127.0.0.1'), false);
+    assert.equal(isPublicIpAddress('::ffff:7f00:1'), false);
+    assert.equal(isPublicIpAddress('93.184.216.34'), true);
+    assert.equal(isPublicIpAddress('2606:4700:4700::1111'), true);
+
+    const validV4 = validateVisionImageUrl(
+      'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+    );
+    assert.equal(validV4.hostname, 'res.cloudinary.com');
+
+    const validV6 = validateVisionImageUrl(
+      'https://[2606:4700:4700::1111]/sample.png',
+    );
+    assert.equal(validV6.hostname, '[2606:4700:4700::1111]');
   });
 
   it('never fakes image recognition from description text when vision provider is unconfigured', async () => {
@@ -251,22 +419,50 @@ describe('SERPENTIS Multimodal AI Vision & SSRF Guards', () => {
     assert.equal(res.suggestedCategory, null);
   });
 
-  it('forwards actual base64 inline_data bytes to Gemini generateContent API', async () => {
+  it('forwards actual base64 inline_data bytes via DNS-pinned socket and x-goog-api-key header', async () => {
     process.env.AI_PROVIDER = 'gemini';
     process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
 
     const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     let geminiPayload: any = null;
+    let geminiUrlSeen = '';
+    let geminiApiKeyHeader = '';
+    let dnsLookupCalls = 0;
+    let capturedPinInfo: {
+      pinnedAddress?: string;
+      pinnedFamily?: number;
+      agent: unknown;
+      autoSelectFamily: unknown;
+    } | null = null;
+
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => {
+        dnsLookupCalls += 1;
+        // Return private IP on hypothetical second call to prove single lookup pinning prevents rebinding
+        if (dnsLookupCalls === 1) {
+          return [{ address: '93.184.216.34', family: 4 }];
+        }
+        return [{ address: '127.0.0.1', family: 4 }];
+      },
+      httpsRequest: createMockVisionRequestFn(() => ({
+        statusCode: 200,
+        headers: {
+          'content-type': 'image/png',
+          'content-length': String(fakePng.length),
+        },
+        bodyChunks: [fakePng],
+        onOptions: (info) => {
+          capturedPinInfo = info;
+        },
+      })),
+    });
 
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const target = String(input);
-      if (target.startsWith('https://res.cloudinary.com/')) {
-        return new Response(fakePng, {
-          status: 200,
-          headers: { 'content-type': 'image/png', 'content-length': String(fakePng.length) },
-        });
-      }
       if (target.includes('generativelanguage.googleapis.com')) {
+        geminiUrlSeen = target;
+        const hdrs = (init?.headers || {}) as Record<string, string>;
+        geminiApiKeyHeader = hdrs['x-goog-api-key'] || '';
         geminiPayload = JSON.parse(String(init?.body || '{}'));
         return new Response(
           JSON.stringify({
@@ -301,30 +497,322 @@ describe('SERPENTIS Multimodal AI Vision & SSRF Guards', () => {
     assert.equal(result.analysisAvailable, true);
     assert.deepEqual(result.detectedIssues, ['Roadside solid waste accumulation']);
     assert.equal(result.suggestedCategory, 'garbage');
+    assert.equal(dnsLookupCalls, 1);
+    assert.equal(capturedPinInfo?.pinnedAddress, '93.184.216.34');
+    assert.equal(capturedPinInfo?.pinnedFamily, 4);
+    assert.equal(capturedPinInfo?.agent, false);
+    assert.equal(capturedPinInfo?.autoSelectFamily, false);
+    assert.equal(geminiUrlSeen.includes('unit-test-dummy-key'), false);
+    assert.equal(geminiApiKeyHeader, 'unit-test-dummy-key');
     const parts = geminiPayload?.contents?.[0]?.parts ?? [];
     assert.equal(parts[1]?.inline_data?.mime_type, 'image/png');
     assert.equal(parts[1]?.inline_data?.data, fakePng.toString('base64'));
   });
 
-  it('returns explicit unavailable state without falling back to keyword guesses on Gemini failure', async () => {
+  it('blocks DNS resolving to a private IP before making an outbound image request', async () => {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
+    let transportCalled = false;
+
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [
+        { address: '93.184.216.34', family: 4 },
+        { address: '10.0.0.1', family: 4 },
+      ],
+      httpsRequest: createMockVisionRequestFn(() => {
+        transportCalled = true;
+        return { statusCode: 200, headers: { 'content-type': 'image/png' } };
+      }),
+    });
+
+    const result = await cityIntelligenceAIService.analyzeImage(
+      'https://rebind-attacker.example.com/photo.png',
+    );
+
+    assert.equal(transportCalled, false);
+    assert.equal(result.analysisAvailable, false);
+    assert.match(String(result.unavailableReason), /blocked for security/i);
+    assert.equal(String(result.unavailableReason).includes('10.0.0.1'), false);
+    assert.equal(String(result.confidenceNote).includes('10.0.0.1'), false);
+  });
+
+  it('blocks real unmocked socket/request attempts against loopback hosts fail-closed', async () => {
     process.env.AI_PROVIDER = 'gemini';
     process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
 
-    globalThis.fetch = (async () =>
-      new Response('bad content', {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      })) as typeof fetch;
+    let hitServer = false;
+    const { server, baseUrl } = await startTestServer((_req, res) => {
+      hitServer = true;
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    });
+
+    try {
+      const result = await cityIntelligenceAIService.analyzeImage(`${baseUrl}/secret.png`);
+      assert.equal(hitServer, false);
+      assert.equal(result.analysisAvailable, false);
+      assert.match(String(result.unavailableReason), /blocked for security/i);
+      assert.equal(String(result.unavailableReason).includes('127.0.0.1'), false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('blocks public URLs that redirect to private or metadata destinations', async () => {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
+
+    const visitedUrls: string[] = [];
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn((url) => {
+        visitedUrls.push(url);
+        return {
+          statusCode: 302,
+          headers: {
+            location: 'http://169.254.169.254/latest/meta-data/iam',
+          },
+        };
+      }),
+      httpRequest: createMockVisionRequestFn((url) => {
+        visitedUrls.push(url);
+        return { statusCode: 200, headers: { 'content-type': 'image/png' } };
+      }),
+    });
 
     const result = await cityIntelligenceAIService.analyzeImage(
+      'https://public-cdn.example.com/redirect.jpg',
+    );
+
+    assert.deepEqual(visitedUrls, ['https://public-cdn.example.com/redirect.jpg']);
+    assert.equal(result.analysisAvailable, false);
+    assert.match(String(result.unavailableReason), /blocked for security/i);
+    assert.equal(
+      String(result.unavailableReason).includes('169.254.169.254'),
+      false,
+    );
+
+    // Public URL redirecting to a hostname whose DNS resolves to private IP must also fail closed
+    const hopUrls: string[] = [];
+    setVisionNetworkHooksForTests({
+      dnsLookup: async (hostname) => {
+        if (hostname === 'rebind-redirect.example.com') {
+          return [{ address: '127.0.0.1', family: 4 }];
+        }
+        return [{ address: '93.184.216.34', family: 4 }];
+      },
+      httpsRequest: createMockVisionRequestFn((url) => {
+        hopUrls.push(url);
+        return {
+          statusCode: 302,
+          headers: {
+            location: 'https://rebind-redirect.example.com/internal.png',
+          },
+        };
+      }),
+    });
+
+    const dnsRedirectResult = await cityIntelligenceAIService.analyzeImage(
+      'https://public-cdn.example.com/redirect-dns.jpg',
+    );
+    assert.deepEqual(hopUrls, ['https://public-cdn.example.com/redirect-dns.jpg']);
+    assert.equal(dnsRedirectResult.analysisAvailable, false);
+    assert.match(String(dnsRedirectResult.unavailableReason), /blocked for security/i);
+  });
+
+  it('allows valid public-to-public redirect within hop limit', async () => {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
+
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn((url) => {
+        if (url === 'https://cdn-entry.example.com/start.png') {
+          return {
+            statusCode: 302,
+            headers: { location: 'https://res.cloudinary.com/demo/final.png' },
+          };
+        }
+        return {
+          statusCode: 200,
+          headers: {
+            'content-type': 'image/png',
+            'content-length': String(fakePng.length),
+          },
+          bodyChunks: [fakePng],
+        };
+      }),
+    });
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      detectedIssues: ['Waterlogging on street'],
+                      suggestedCategory: 'waterlogging',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+
+    const result = await cityIntelligenceAIService.analyzeImage(
+      'https://cdn-entry.example.com/start.png',
+    );
+    assert.equal(result.analysisAvailable, true);
+    assert.equal(result.suggestedCategory, 'waterlogging');
+  });
+
+  it('enforces maximum redirect count on redirect chains', async () => {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
+
+    let hopCount = 0;
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn(() => {
+        hopCount += 1;
+        return {
+          statusCode: 302,
+          headers: {
+            location: `https://public-cdn.example.com/hop-${hopCount}.jpg`,
+          },
+        };
+      }),
+    });
+
+    const result = await cityIntelligenceAIService.analyzeImage(
+      'https://public-cdn.example.com/hop-0.jpg',
+    );
+
+    assert.equal(hopCount, 4); // initial request + 3 allowed hops, 4th redirect aborted
+    assert.equal(result.analysisAvailable, false);
+    assert.match(String(result.unavailableReason), /maximum allowed redirects/i);
+  });
+
+  it('rejects unsupported image MIME types, oversize streams, and sanitizes low-level network errors', async () => {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'unit-test-dummy-key';
+
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn(() => ({
+        statusCode: 200,
+        headers: { 'content-type': 'text/html' },
+        bodyChunks: [Buffer.from('bad content')],
+      })),
+    });
+
+    const badMimeResult = await cityIntelligenceAIService.analyzeImage(
       'https://res.cloudinary.com/demo/not-an-image.html',
       'smoke burning garbage flood',
     );
-    assert.equal(result.analysisAvailable, false);
-    assert.equal(result.isAiGenerated, false);
-    assert.deepEqual(result.detectedIssues, []);
-    assert.equal(result.suggestedCategory, null);
-    assert.match(String(result.unavailableReason), /Unsupported image MIME/);
+    assert.equal(badMimeResult.analysisAvailable, false);
+    assert.equal(badMimeResult.isAiGenerated, false);
+    assert.deepEqual(badMimeResult.detectedIssues, []);
+    assert.equal(badMimeResult.suggestedCategory, null);
+    assert.match(String(badMimeResult.unavailableReason), /Unsupported image MIME/);
+
+    // Oversized streamed image without content-length header must still be aborted at > 5 MB
+    const threeMbChunk = Buffer.alloc(3 * 1024 * 1024, 0x61);
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn(() => ({
+        statusCode: 200,
+        headers: { 'content-type': 'image/jpeg' },
+        bodyChunks: [threeMbChunk, threeMbChunk],
+      })),
+    });
+
+    const oversizeResult = await cityIntelligenceAIService.analyzeImage(
+      'https://res.cloudinary.com/demo/huge.jpg',
+    );
+    assert.equal(oversizeResult.analysisAvailable, false);
+    assert.match(String(oversizeResult.unavailableReason), /5 MB limit/i);
+
+    // Raw internal socket error must never leak internal IPs or secrets to clients
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: createMockVisionRequestFn(() => ({
+        statusCode: 200,
+        error: new Error('connect ECONNREFUSED 10.240.0.12:8080 with secret=topsecret'),
+      })),
+    });
+
+    const socketErrResult = await cityIntelligenceAIService.analyzeImage(
+      'https://res.cloudinary.com/demo/socket-fail.jpg',
+    );
+    assert.equal(socketErrResult.analysisAvailable, false);
+    assert.equal(String(socketErrResult.unavailableReason).includes('10.240.0.12'), false);
+    assert.equal(String(socketErrResult.unavailableReason).includes('topsecret'), false);
+    assert.equal(String(socketErrResult.confidenceNote).includes('10.240.0.12'), false);
+  });
+
+  it('validates, resolves DNS, and canonicalizes imageUrl in OpenAIProvider', async () => {
+    process.env.AI_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = 'openai-unit-test-key';
+
+    let sentUrlToOpenAi = '';
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      assert.equal(String(input), 'https://api.openai.com/v1/chat/completions');
+      const body = JSON.parse(String(init?.body || '{}'));
+      sentUrlToOpenAi = body.messages?.[0]?.content?.[1]?.image_url?.url || '';
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  detectedIssues: ['Drainage overflow'],
+                  suggestedCategory: 'drainage',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const okResult = await cityIntelligenceAIService.analyzeImage(
+      '  https://Res.Cloudinary.Com:443/demo/photo.jpg#fragment  ',
+    );
+    assert.equal(okResult.analysisAvailable, true);
+    assert.equal(
+      sentUrlToOpenAi,
+      'https://res.cloudinary.com/demo/photo.jpg',
+    );
+
+    // DNS pointing to private IP must block OpenAI forwarding as well
+    let fetchCalledOnBlockedDns = false;
+    setVisionNetworkHooksForTests({
+      dnsLookup: async () => [{ address: '192.168.1.1', family: 4 }],
+    });
+    globalThis.fetch = (async () => {
+      fetchCalledOnBlockedDns = true;
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const blockedResult = await cityIntelligenceAIService.analyzeImage(
+      'https://internal-alias.example.com/photo.jpg',
+    );
+    assert.equal(fetchCalledOnBlockedDns, false);
+    assert.equal(blockedResult.analysisAvailable, false);
+    assert.match(String(blockedResult.unavailableReason), /blocked for security/i);
   });
 });
 
