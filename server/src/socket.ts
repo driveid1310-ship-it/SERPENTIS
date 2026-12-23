@@ -31,9 +31,16 @@ export function setupSocket(httpServer: HttpServer) {
         return next(new Error('Authentication error: Invalid token'));
       }
 
-      const user = await User.findById(decoded.userId).select('_id fullName profilePicture');
+      const user = await User.findById(decoded.userId).select('_id fullName profilePicture tokenVersion');
       if (!user) {
         return next(new Error('Authentication error: User not found'));
+      }
+
+      const currentVersion = (user as any).tokenVersion ?? 0;
+      const presentedVersion =
+        typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+      if (presentedVersion !== currentVersion) {
+        return next(new Error('Authentication error: Session revoked'));
       }
 
       (socket as any).user = user;

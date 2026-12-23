@@ -60,6 +60,11 @@ router.put(
   updateReportStatus,
 );
 
+router.patch(
+  "/reports/:id/status",
+  updateReportStatus,
+);
+
 router.delete(
   "/reports/:id",
   deleteReport,

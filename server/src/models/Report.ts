@@ -376,8 +376,11 @@ reportSchema.index({
 reportSchema.index({ status: 1 });
 reportSchema.index({ category: 1 });
 reportSchema.index({ reportedBy: 1 });
+reportSchema.index({ createdAt: -1 });
+reportSchema.index({ status: 1, createdAt: -1 });
 reportSchema.index({ 'foodSafetyDetails.establishmentName': 1 });
 reportSchema.index({ 'locationMeta.city': 1, category: 1 });
+reportSchema.index({ 'locationMeta.city': 1, createdAt: -1 });
 
 const Report = model<IReport>('Report', reportSchema);
 

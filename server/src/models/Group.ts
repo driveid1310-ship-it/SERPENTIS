@@ -46,4 +46,7 @@ const groupSchema = new Schema(
   }
 );
 
+groupSchema.index({ memberCount: -1, createdAt: -1 });
+groupSchema.index({ category: 1, memberCount: -1, createdAt: -1 });
+
 export const Group = mongoose.model<IGroup>('Group', groupSchema);

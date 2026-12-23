@@ -22,6 +22,8 @@ export interface IUser extends Document {
 
   isVerified: boolean;
 
+  tokenVersion: number;
+
   comparePassword(candidatePassword: string): Promise<boolean>;
 }
 
@@ -93,6 +95,11 @@ const UserSchema = new Schema<IUser>(
     isVerified: {
       type: Boolean,
       default: false,
+    },
+
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
   },
   {

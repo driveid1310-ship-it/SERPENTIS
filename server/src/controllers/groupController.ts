@@ -1,9 +1,11 @@
 import type { Response, Request } from 'express';
+import { isValidObjectId } from 'mongoose';
 import { Group } from '../models/Group.js';
 import { GroupMember } from '../models/GroupMember.js';
 import { GroupMessage } from '../models/GroupMessage.js';
 import type { AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { escapeRegex } from '../utils/regex.js';
+import { parsePagination } from '../utils/pagination.js';
 
 export const createGroup = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -56,6 +58,11 @@ export const getGroupDetails = async (req: AuthenticatedRequest, res: Response):
     const id = req.params.id as string;
     const userId = req.userId;
 
+    if (!isValidObjectId(id)) {
+      res.status(400).json({ message: 'Invalid group ID' });
+      return;
+    }
+
     const group = await Group.findById(id).populate('creator', 'fullName profilePicture');
     if (!group) {
       res.status(404).json({ message: 'Group not found' });
@@ -80,6 +87,11 @@ export const joinGroup = async (req: AuthenticatedRequest, res: Response): Promi
 
     if (!userId) {
       res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    if (!isValidObjectId(id)) {
+      res.status(400).json({ message: 'Invalid group ID' });
       return;
     }
 
@@ -115,13 +127,21 @@ export const leaveGroup = async (req: AuthenticatedRequest, res: Response): Prom
       return;
     }
 
+    if (!isValidObjectId(id)) {
+      res.status(400).json({ message: 'Invalid group ID' });
+      return;
+    }
+
     const membership = await GroupMember.findOneAndDelete({ group: id, user: userId });
     if (!membership) {
       res.status(400).json({ message: 'Not a member' });
       return;
     }
 
-    await Group.findByIdAndUpdate(id, { $inc: { memberCount: -1 } });
+    await Group.findOneAndUpdate(
+      { _id: id, memberCount: { $gt: 0 } },
+      { $inc: { memberCount: -1 } },
+    );
 
     res.status(200).json({ message: 'Left successfully' });
   } catch (error: any) {
@@ -133,11 +153,18 @@ export const getGroupMessages = async (req: AuthenticatedRequest, res: Response)
   try {
     const id = req.params.id as string;
     const userId = req.userId;
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 50;
+    const { limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 50, maxLimit: 100 },
+    );
 
     if (!userId) {
       res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    if (!isValidObjectId(id)) {
+      res.status(400).json({ message: 'Invalid group ID' });
       return;
     }
 
@@ -150,7 +177,7 @@ export const getGroupMessages = async (req: AuthenticatedRequest, res: Response)
 
     const messages = await GroupMessage.find({ group: id })
       .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
+      .skip(skip)
       .limit(limit)
       .populate('sender', 'fullName profilePicture')
       .populate('sharedReport', 'title category status location');
@@ -161,13 +188,44 @@ export const getGroupMessages = async (req: AuthenticatedRequest, res: Response)
   }
 };
 
-export const getGroupMembers = async (req: Request, res: Response): Promise<void> => {
+export const getGroupMembers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
+    const userId = req.userId;
+
+    if (!userId) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    if (!isValidObjectId(id)) {
+      res.status(400).json({ message: 'Invalid group ID' });
+      return;
+    }
+
+    const groupExists = await Group.exists({ _id: id });
+    if (!groupExists) {
+      res.status(404).json({ message: 'Group not found' });
+      return;
+    }
+
+    const isStaff = req.userRole === 'admin' || req.userRole === 'moderator';
+    const isMember = await GroupMember.exists({ group: id, user: userId });
+    if (!isMember && !isStaff) {
+      res.status(403).json({ message: 'Must be a group member to view members' });
+      return;
+    }
+
+    const { limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 50, maxLimit: 100 },
+    );
+
     const members = await GroupMember.find({ group: id })
       .populate('user', 'fullName profilePicture')
       .sort({ role: 1, createdAt: 1 })
-      .limit(100);
+      .skip(skip)
+      .limit(limit);
 
     res.status(200).json(members);
   } catch (error: any) {

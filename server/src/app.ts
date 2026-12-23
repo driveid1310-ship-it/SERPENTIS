@@ -14,6 +14,7 @@ import publicServiceRoutes from './routes/publicServiceRoutes.js';
 import groupRoutes from './routes/groupRoutes.js';
 import environmentalRoutes from './routes/environmentalRoutes.js';
 import { errorMiddleware, notFoundHandler } from './middleware/errorMiddleware.js';
+import { requestLoggerMiddleware } from './middleware/requestLogger.js';
 import {
   createRateLimiter,
   parseTrustProxySetting,
@@ -40,13 +41,14 @@ app.use(
 );
 app.use(express.json({ limit: '1mb' }));
 
-// Security headers
+// Security headers & structured request logging
 app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
+app.use(requestLoggerMiddleware);
 
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
@@ -163,6 +165,22 @@ app.get('/health', (_req: Request, res: Response) => {
       email: getEmailConfigurationStatus(),
     },
     cache: environmentalCache.getStats(),
+  });
+});
+
+app.get('/ready', (_req: Request, res: Response) => {
+  const dbStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
+  const readyState = mongoose.connection.readyState;
+  const isReady = readyState === 1;
+
+  res.status(isReady ? 200 : 503).json({
+    success: isReady,
+    service: 'SERPENTIS API',
+    status: isReady ? 'ready' : 'not_ready',
+    timestamp: new Date().toISOString(),
+    database: {
+      state: dbStates[readyState] ?? 'unknown',
+    },
   });
 });
 

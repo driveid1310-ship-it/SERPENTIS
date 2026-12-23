@@ -311,6 +311,7 @@ export async function resetUserPassword(
   }
 
   user.password = newPassword;
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
   await user.save();
   return true;
 }
