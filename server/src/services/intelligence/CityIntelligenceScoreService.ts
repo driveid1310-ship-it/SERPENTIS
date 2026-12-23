@@ -23,7 +23,7 @@ export class CityIntelligenceScoreService {
    */
   async computeCityIntelligenceOverview(
     location: LocationContext,
-    weather: WeatherDataResult,
+    weather: WeatherDataResult | null,
     airQuality: AirQualityDataResult,
   ) {
     // 1. Environmental Health Score Components
@@ -44,52 +44,81 @@ export class CityIntelligenceScoreService {
       note: airQuality.isOfficialAqi ? 'Official ground station' : 'Modeled estimate',
     });
 
-    // Thermal Comfort / Heat Stress (weight 25%): optimal 20-28°C -> 100; degrades above 32°C or below 12°C
-    const temp = weather.current.temperatureC;
-    let tempSub = 100;
-    if (temp > 28) {
-      tempSub = Math.max(0, Math.round(100 - (temp - 28) * 5.5));
-    } else if (temp < 18) {
-      tempSub = Math.max(0, Math.round(100 - (18 - temp) * 5));
-    }
-    components.push({
-      indicator: 'Thermal Comfort',
-      rawValue: `${temp.toFixed(1)}°C (Feels ${weather.current.feelsLikeC.toFixed(1)}°C)`,
-      weightPct: 25,
-      subScore: tempSub,
-      available: !weather.isMockFallback,
-      note: 'Optimal comfort band 18–28°C',
-    });
+    if (weather) {
+      // Thermal Comfort / Heat Stress (weight 25%): optimal 20-28°C -> 100; degrades above 32°C or below 12°C
+      const temp = weather.current.temperatureC;
+      let tempSub = 100;
+      if (temp > 28) {
+        tempSub = Math.max(0, Math.round(100 - (temp - 28) * 5.5));
+      } else if (temp < 18) {
+        tempSub = Math.max(0, Math.round(100 - (18 - temp) * 5));
+      }
+      components.push({
+        indicator: 'Thermal Comfort',
+        rawValue: `${temp.toFixed(1)}°C (Feels ${weather.current.feelsLikeC.toFixed(1)}°C)`,
+        weightPct: 25,
+        subScore: tempSub,
+        available: !weather.isMockFallback,
+        note: 'Optimal comfort band 18–28°C',
+      });
 
-    // Humidity Comfort (weight 15%): optimal 35-65%
-    const rh = weather.current.humidityPct;
-    let rhSub = 100;
-    if (rh > 65) rhSub = Math.max(20, Math.round(100 - (rh - 65) * 2.2));
-    else if (rh < 35) rhSub = Math.max(20, Math.round(100 - (35 - rh) * 2.2));
-    components.push({
-      indicator: 'Humidity Balance',
-      rawValue: `${rh}%`,
-      weightPct: 15,
-      subScore: rhSub,
-      available: !weather.isMockFallback,
-      note: 'Optimal comfort band 35–65%',
-    });
+      // Humidity Comfort (weight 15%): optimal 35-65%
+      const rh = weather.current.humidityPct;
+      let rhSub = 100;
+      if (rh > 65) rhSub = Math.max(20, Math.round(100 - (rh - 65) * 2.2));
+      else if (rh < 35) rhSub = Math.max(20, Math.round(100 - (35 - rh) * 2.2));
+      components.push({
+        indicator: 'Humidity Balance',
+        rawValue: `${rh}%`,
+        weightPct: 15,
+        subScore: rhSub,
+        available: !weather.isMockFallback,
+        note: 'Optimal comfort band 35–65%',
+      });
 
-    // UV & Precipitation Stress (weight 15%)
-    const uv = weather.current.uvIndex;
-    const rain = weather.current.precipitationMm;
-    let uvRainSub: number | null = null;
-    if (uv !== null) {
-      uvRainSub = Math.max(0, Math.min(100, Math.round(100 - Math.max(0, uv - 2) * 8 - rain * 2)));
+      // UV & Precipitation Stress (weight 15%)
+      const uv = weather.current.uvIndex;
+      const rain = weather.current.precipitationMm;
+      let uvRainSub: number | null = null;
+      if (uv !== null) {
+        uvRainSub = Math.max(0, Math.min(100, Math.round(100 - Math.max(0, uv - 2) * 8 - rain * 2)));
+      }
+      components.push({
+        indicator: 'UV & Rain Stress',
+        rawValue: uv !== null ? `UV ${uv.toFixed(1)}, Rain ${rain.toFixed(1)} mm` : 'Unavailable',
+        weightPct: 15,
+        subScore: uvRainSub,
+        available: uvRainSub !== null && !weather.isMockFallback,
+        note: 'Lower UV and light/no rain score higher',
+      });
+    } else {
+      components.push(
+        {
+          indicator: 'Thermal Comfort',
+          rawValue: 'Unavailable',
+          weightPct: 25,
+          subScore: null,
+          available: false,
+          note: 'Weather telemetry temporarily unavailable',
+        },
+        {
+          indicator: 'Humidity Balance',
+          rawValue: 'Unavailable',
+          weightPct: 15,
+          subScore: null,
+          available: false,
+          note: 'Weather telemetry temporarily unavailable',
+        },
+        {
+          indicator: 'UV & Rain Stress',
+          rawValue: 'Unavailable',
+          weightPct: 15,
+          subScore: null,
+          available: false,
+          note: 'Weather telemetry temporarily unavailable',
+        },
+      );
     }
-    components.push({
-      indicator: 'UV & Rain Stress',
-      rawValue: uv !== null ? `UV ${uv.toFixed(1)}, Rain ${rain.toFixed(1)} mm` : 'Unavailable',
-      weightPct: 15,
-      subScore: uvRainSub,
-      available: uvRainSub !== null && !weather.isMockFallback,
-      note: 'Lower UV and light/no rain score higher',
-    });
 
     const availableComponents = components.filter((c) => c.available && c.subScore !== null);
     const totalAvailableWeight = availableComponents.reduce((s, c) => s + c.weightPct, 0);
@@ -167,7 +196,11 @@ export class CityIntelligenceScoreService {
     return {
       location,
       generatedAt: new Date().toISOString(),
-      observationTimestamp: weather.observationTimestamp,
+      observationTimestamp:
+        weather?.observationTimestamp ??
+        airQuality.observationTimestamp ??
+        new Date().toISOString(),
+      weatherAvailable: Boolean(weather && !weather.isMockFallback),
       environmentalHealth: {
         score: environmentalHealthScore,
         band:
