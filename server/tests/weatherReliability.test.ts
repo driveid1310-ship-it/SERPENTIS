@@ -189,6 +189,9 @@ describe('SERPENTIS Weather Reliability & Production Error Logging', () => {
   const originalFetch = globalThis.fetch;
   const originalEnvAllowMock = process.env.ENVIRONMENTAL_ALLOW_MOCK_FALLBACK;
   const originalOpenMeteoUrl = process.env.OPEN_METEO_BASE_URL;
+  const originalWeatherApiKey = process.env.WEATHERAPI_KEY;
+  const originalWeatherApiUrl = process.env.WEATHERAPI_BASE_URL;
+  const originalWeatherPrimaryProvider = process.env.WEATHER_PRIMARY_PROVIDER;
   const originalNodeEnv = process.env.NODE_ENV;
   const originalEnsureSeeded = indiaLocationService.ensureSeeded;
   const originalConsoleError = console.error;
@@ -224,6 +227,24 @@ describe('SERPENTIS Weather Reliability & Production Error Logging', () => {
       delete process.env.OPEN_METEO_BASE_URL;
     } else {
       process.env.OPEN_METEO_BASE_URL = originalOpenMeteoUrl;
+    }
+
+    if (originalWeatherApiKey === undefined) {
+      delete process.env.WEATHERAPI_KEY;
+    } else {
+      process.env.WEATHERAPI_KEY = originalWeatherApiKey;
+    }
+
+    if (originalWeatherApiUrl === undefined) {
+      delete process.env.WEATHERAPI_BASE_URL;
+    } else {
+      process.env.WEATHERAPI_BASE_URL = originalWeatherApiUrl;
+    }
+
+    if (originalWeatherPrimaryProvider === undefined) {
+      delete process.env.WEATHER_PRIMARY_PROVIDER;
+    } else {
+      process.env.WEATHER_PRIMARY_PROVIDER = originalWeatherPrimaryProvider;
     }
 
     if (originalNodeEnv === undefined) {
@@ -552,6 +573,9 @@ describe('SERPENTIS Weather Reliability & Production Error Logging', () => {
   it('keeps all 6 dependent endpoints + assistant/ask operational (200) and /weather clean (503) when weather is unavailable', async () => {
     console.warn = () => {};
     process.env.ENVIRONMENTAL_ALLOW_MOCK_FALLBACK = 'false';
+    delete process.env.WEATHERAPI_KEY;
+    delete process.env.WEATHERAPI_BASE_URL;
+    process.env.WEATHER_PRIMARY_PROVIDER = 'openmeteo';
     stubOfflineModels();
     weatherService.clearCachesForTests();
     environmentalCache.invalidate();

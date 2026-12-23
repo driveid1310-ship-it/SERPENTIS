@@ -16,6 +16,7 @@ import IconButton from '../components/Button/IconButton';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import { SectionHeader, StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
+import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 import { SkeletonCard } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
 import { useAuth } from '../hooks/useAuth';
@@ -286,6 +287,13 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
               </Text>
             </Pressable>
           </View>
+          {climateOverview?.weather ? (
+            <WeatherAttributionLink
+              provider={climateOverview.weather.provider}
+              attribution={climateOverview.weather.attribution}
+              containerStyle={styles.climateAttribution}
+            />
+          ) : null}
         </AppCard>
 
         {/* Community Trust Score */}
@@ -626,6 +634,10 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: 11,
       color: theme.colors.textSecondary,
       marginTop: 2,
+    },
+    climateAttribution: {
+      justifyContent: 'flex-start',
+      marginTop: theme.spacing.sm,
     },
     trustCard: {
       marginBottom: theme.spacing.md,

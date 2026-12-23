@@ -238,7 +238,8 @@ export interface MapLayersData {
     humidityPct: number;
     dataType: string;
     provider: string;
-  };
+    attribution?: string;
+  } | null;
   airQualityGrid: {
     coordinates: [number, number];
     overallAqi: number | null;

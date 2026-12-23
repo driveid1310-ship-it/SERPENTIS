@@ -423,6 +423,7 @@ export async function getMapLayers(
               humidityPct: weather.current.humidityPct,
               dataType: weather.dataType,
               provider: weather.provider,
+              attribution: weather.attribution,
             }
           : null,
         weatherAvailable: weatherOutcome.weatherAvailable,

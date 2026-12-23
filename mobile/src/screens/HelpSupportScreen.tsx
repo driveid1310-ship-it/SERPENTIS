@@ -42,7 +42,7 @@ const HELP_ITEMS = [
   {
     question: 'Climate & AQI insights',
     answer:
-      'Switch cities anytime using the city selector pill to inspect Open-Meteo weather forecasts, CPCB NAQI breakdowns, and climate risk advisories.',
+      'Switch cities anytime using the city selector pill to inspect live weather forecasts (WeatherAPI.com / Open-Meteo), CPCB NAQI breakdowns, and climate risk advisories.',
   },
   {
     question: 'Account and password reset',

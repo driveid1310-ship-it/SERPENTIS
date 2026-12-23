@@ -40,6 +40,7 @@ import AppIcon from '../components/Icon/AppIcon';
 import BottomSheet from '../components/Sheet/BottomSheet';
 import SafeImage from '../components/Media/SafeImage';
 import { StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
+import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 
 type MapScreenProps = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Map'>,
@@ -632,6 +633,13 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
                   />
                 </View>
                 <Text style={styles.previewDescription}>{selectedEnvPin.subtitle}</Text>
+                {selectedEnvPin.provider || selectedEnvPin.attribution ? (
+                  <WeatherAttributionLink
+                    provider={selectedEnvPin.provider}
+                    attribution={selectedEnvPin.attribution}
+                    containerStyle={styles.envAttributionRow}
+                  />
+                ) : null}
               </AppCard>
             ) : null}
           </View>
@@ -819,5 +827,9 @@ const createStyles = (theme: ThemeTokens) =>
     },
     placeActionContainer: {
       marginTop: theme.spacing.md,
+    },
+    envAttributionRow: {
+      justifyContent: 'flex-start',
+      marginTop: 6,
     },
   });
