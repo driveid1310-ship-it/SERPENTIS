@@ -546,6 +546,9 @@ CLOUDINARY_API_SECRET=<your-cloudinary-secret>
 OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
 OPEN_METEO_AQ_BASE_URL=https://air-quality-api.open-meteo.com/v1
 ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true
+WEATHERAPI_KEY=<optional-weatherapi-com-key>
+WEATHERAPI_BASE_URL=https://api.weatherapi.com/v1
+WEATHER_PRIMARY_PROVIDER=auto
 DATA_GOV_IN_API_KEY=<optional-datagov-in-api-key>
 DATA_GOV_IN_AQI_RESOURCE_ID=3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69
 OPENAQ_API_BASE_URL=https://api.openaq.org/v3
@@ -762,7 +765,8 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
 
 | Provider / Service | Protocol | Key Required? | Purpose in SERPENTIS | Fallback Behavior |
 |---|---|:---:|---|---|
-| **Open-Meteo** | HTTPS / REST | **No** | Default weather, forecasts, and atmospheric data | Primary free operational provider |
+| **WeatherAPI.com** | HTTPS / REST | Yes | Primary live weather, 24h hourly, and 3-day forecasts (`WEATHERAPI_KEY`) | Cooldown-managed automatic fallback to Open-Meteo / stale cache |
+| **Open-Meteo** | HTTPS / REST | **No** | Automatic weather fallback & modeled AQI (CAMS) | Zero-key fallback (`WEATHER_PRIMARY_PROVIDER=openmeteo` or `auto` fallback; non-commercial CC BY 4.0) |
 | **CPCB / data.gov.in** | HTTPS / REST | Yes | Official Indian regulatory station observations | Falls back to Open-Meteo modeled data |
 | **OpenAQ v3** | HTTPS / REST | Yes | Global open air quality sensor network | Falls back to Open-Meteo modeled data |
 | **IMD** | HTTPS / REST | Yes | India Meteorological Department official alerts | Falls back to algorithmic alert clustering |
@@ -775,10 +779,10 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
 
 ## 28. Current Known Issues
 
-1. **Hosted Render Backend Hibernation & Cloudflare Challenge (`https://serpentis-api.onrender.com`):**
-   External health probes observed `HTTP 429` (`x-render-routing: hibernate-rate-limited` / Cloudflare Managed Challenge), so live remote backend availability is currently blocked externally unless upgraded to an always-on instance with API-friendly edge rules (Axios default client timeout is `30000` ms in `mobile/src/config/axios.ts`).
-2. **Unconfigured Live Media & Email Credentials:**
-   Live `SMTP_*` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` — OTP password reset returns `503`) and hosted `CLOUDINARY_*` (photo upload returns `503` `IMAGE_UPLOAD_UNCONFIGURED`) are not provisioned on the hosted instance; `GET /health` exposes `providers.imageUpload.configured` transparently.
+1. **Render Free Tier Cold Starts & Non-Commercial Licensing Notice:**
+   - `https://serpentis-api.onrender.com` runs live on a Render Free instance that spins down after inactivity (`~15m` idle -> initial cold-start latency up to ~30s; Axios client timeout is `30000` ms in `mobile/src/config/axios.ts`). WeatherAPI.com serves live weather cleanly via `WEATHERAPI_KEY`, while the Open-Meteo free fallback is non-commercial CC BY 4.0 only unless upgraded before commercial release.
+2. **Optional Government Environmental & AI Keys:**
+   - Live Render currently provisions `MONGO_URI`, `WEATHERAPI_KEY`, `SMTP_*` (`email.ready: true`), and `CLOUDINARY_*` (`imageUpload.configured: true`) as verified by `GET /health`. Official ground-station telemetry keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`) and LLM keys remain optional (modeled CAMS AQI and deterministic City Assistant fallback remain active cleanly).
 3. **Offline GIS Region Downloads & Push Notifications:**
    MapLibre currently caches viewed tiles via HTTP; `AndroidManifest.xml` declares `POST_NOTIFICATIONS`, while bundled offline MBTiles regions (Milestone 16) and FCM remote background push remain planned.
 4. **In-Memory Rate Limiting & Release Signing:**
@@ -789,10 +793,10 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
 
 ## 29. Current Development and Deployment Status
 
-SERPENTIS is an **advanced pre-release / pilot baseline**, not a live production deployment:
-- **Live Backend Target (Render + MongoDB Atlas):** Configured for Render at `https://serpentis-api.onrender.com` (REST base `/api`, Socket.IO at root, health check at `GET /health`) connected to **MongoDB Atlas** (`2dsphere` GeoJSON indexes).
-- **Verified Locally & in CI:** GitHub Actions CI (`server`, `mobile`, `repository-hygiene` in `.github/workflows/ci.yml`), backend TypeScript build (`npm run build`), `35` backend `node:test` subtests across `8` files / `6` suites, mobile `tsc --noEmit`, mobile `eslint src` (`0` errors, `0` warnings), `43` Jest tests (`6` suites), and Android Debug Gradle build (`assembleDebug` / `BuildConfig.API_BASE_URL` via `SerpentisConfigModule`; see [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md)).
-- **Pending for Production Launch:** Resolving Render hibernation/Cloudflare challenge on the hosted API, provisioning live `SMTP_*` and `CLOUDINARY_*` secrets, adding optional official telemetry keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`), configuring a release keystore, and re-running live Android emulator UI smoke tests on the redesigned UI (see [Production Deployment Guide](docs/deployment/DEPLOYMENT.md)).
+SERPENTIS is an **advanced pre-release / pilot baseline**:
+- **Live Backend Service (Render + MongoDB Atlas):** Deployed on Render at `https://serpentis-api.onrender.com` (REST base `/api`, Socket.IO at root, health check at `GET /health`) connected to **MongoDB Atlas** (`2dsphere` GeoJSON indexes) with live `WeatherAPI.com`, `SMTP`, and `Cloudinary` configured.
+- **Verified Locally & in CI:** GitHub Actions CI (`server`, `mobile`, `repository-hygiene` in `.github/workflows/ci.yml`), backend TypeScript build (`npm run build`), `63` backend `node:test` tests across `9` suites, mobile `tsc --noEmit`, mobile `eslint src` (`0` issues), `48` Jest tests (`6` suites), and Android Debug Gradle build (`assembleDebug` / `BuildConfig.API_BASE_URL` via `SerpentisConfigModule`; see [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md)).
+- **Remaining Operational / Pre-Launch Items:** Upgrading Render from the free sleep-on-idle tier for always-on availability, obtaining a commercial WeatherAPI / Open-Meteo license if monetizing, adding optional official telemetry keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`), configuring a release signing keystore, and running end-to-end Android UI smoke tests on device/emulator (see [Production Deployment Guide](docs/deployment/DEPLOYMENT.md)).
 
 ---
 

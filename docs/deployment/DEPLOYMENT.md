@@ -58,7 +58,7 @@ Expected `200 OK` JSON fields from `/health` (`server/src/app.ts`):
                              v                                                            v                           v
               +------------------------------+                          +-------------------------------+   +----------------------+
               | MongoDB Atlas                |                          | Environmental Gateways        |   | Optional Services    |
-              | - TLS (mongodb+srv://)       |                          | - Open-Meteo (zero-key)       |   | - Cloudinary (media) |
+              | - TLS (mongodb+srv://)       |                          | - WeatherAPI / Open-Meteo     |   | - Cloudinary (media) |
               | - 2dsphere GeoJSON indexes   |                          | - OpenAQ / CPCB / IMD (keys)  |   | - SMTP (OTP emails)  |
               +------------------------------+                          +-------------------------------+   +----------------------+
 ```
@@ -106,7 +106,10 @@ Configure all backend secrets exclusively in the host's environment variables / 
 | `CLOUDINARY_CLOUD_NAME` | Required for Photos | Cloudinary account cloud name (`server/src/config/cloudinary.ts`). |
 | `CLOUDINARY_API_KEY` | Required for Photos | Cloudinary API key for `POST /api/reports/upload-image` streaming. |
 | `CLOUDINARY_API_SECRET` | Required for Photos | Cloudinary API secret. If missing or a placeholder value, uploads return HTTP `503` (`IMAGE_UPLOAD_UNCONFIGURED`). |
-| `OPEN_METEO_BASE_URL` | Optional | Override for Open-Meteo weather base URL (defaults to `https://api.open-meteo.com/v1`, no API key required). |
+| `WEATHERAPI_KEY` | Recommended | WeatherAPI.com API key (`WeatherApiWeatherProvider.ts`; free tier 100,000 calls/month). When set, WeatherAPI.com serves as the primary weather provider (unless `IMD_*` or `WEATHER_PRIMARY_PROVIDER=openmeteo` overrides it). |
+| `WEATHERAPI_BASE_URL` | Optional | Override for WeatherAPI base URL (defaults to `https://api.weatherapi.com/v1`). Must use `https://` in production (`http://localhost` / `127.0.0.1` loopback allowed only for local testing). |
+| `WEATHER_PRIMARY_PROVIDER` | Optional | Weather provider selection priority (`auto` \| `weatherapi` \| `openmeteo`; defaults to `auto`, prioritizing IMD -> WeatherAPI -> Open-Meteo). |
+| `OPEN_METEO_BASE_URL` | Optional | Override for Open-Meteo weather base URL (defaults to `https://api.open-meteo.com/v1`, zero-key fallback; non-commercial CC BY 4.0 license). |
 | `OPEN_METEO_AQ_BASE_URL` | Optional | Override for Open-Meteo air quality base URL (defaults to `https://air-quality-api.open-meteo.com/v1`). |
 | `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK` | Optional | If `"true"`, logs a production warning when upstream weather/AQI feeds fail. |
 | `DATA_GOV_IN_API_KEY` | Optional | Official CPCB / data.gov.in API key (`CpcbDataGovProvider.ts`). |
@@ -169,17 +172,17 @@ cd mobile\android
 
 Be aware of the following active deployment limitations:
 
-1. **Hosted Render Hibernation & Cloudflare Edge Challenge:**
-   - Render Free instances spin down after inactivity, and external health probes on December 19, 2026 observed `HTTP 429` (`x-render-routing: hibernate-rate-limited`) on `/health` and Cloudflare Managed Challenge (`cf-mitigated: challenge`) on `/`.
-   - Upgrading to an always-on Render tier or tuning Cloudflare WAF rules / custom domain routing is required for reliable remote mobile connectivity.
-2. **SMTP Is Not Configured on Live Render Host:**
-   - All six SMTP variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) and a `>= 32`-byte `PASSWORD_RESET_SECRET` are checked on startup (`validateServerEnvironment()`) and reflected cleanly in `GET /health` (`providers.email.configured` / `providers.email.ready`) without blocking startup for unrelated features.
-   - Live Render does not yet have SMTP credentials provisioned; password-reset requests fail closed with HTTP `503` (`EmailConfigurationError` in `server/src/services/emailService.ts`) until all six variables and `PASSWORD_RESET_SECRET` are set in Render's environment dashboard and verified via an admin `POST /api/admin/diagnostics/smtp/verify` probe.
-3. **Cloudinary Is Not Configured:**
-   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` are not yet provisioned on the live deployment.
-   - Uploading new report photos (`server/src/controllers/reportImageController.ts`) returns HTTP `503` (`IMAGE_UPLOAD_UNCONFIGURED`, surfaced cleanly on mobile and in `/health` `providers.imageUpload.configured`), while text-only civic reports and existing records continue working normally.
-4. **Optional Environmental & AI Keys:**
-   - Without `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `IMD_API_KEY`, weather and AQI views operate using zero-key Open-Meteo feeds (`isOfficialAqi: false`, labeled as modeled estimates).
+1. **Render Free Tier Spin-Down & Shared Egress Rate Limits:**
+   - Render Free instances spin down after ~15 minutes of inactivity, causing initial cold-start latency (`~15–30s`), and earlier external probes on December 19, 2026 observed `HTTP 429` (`x-render-routing: hibernate-rate-limited`) / Cloudflare edge challenges during hibernation.
+   - Shared egress on Render Free caused Open-Meteo rate limiting (`HTTP 429`), which `WeatherAPI.com` (`WEATHERAPI_KEY`) resolves as the primary weather provider with Open-Meteo retained as automatic fallback. Upgrading to an always-on Render tier is recommended before wide public launch.
+2. **SMTP & Password Reset Validation (`GET /health`):**
+   - All six SMTP variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) and a `>= 32`-byte `PASSWORD_RESET_SECRET` are checked on startup (`validateServerEnvironment()`) and reflected cleanly in `GET /health` (`providers.email.configured` / `providers.email.ready`) without exposing secrets.
+   - When SMTP credentials are omitted on another environment, password-reset requests fail closed with HTTP `503` (`EmailConfigurationError` in `server/src/services/emailService.ts`) until configured and verified via `POST /api/admin/diagnostics/smtp/verify`. Live Render currently reports `providers.email.ready: true`.
+3. **Cloudinary Media Uploads (`GET /health`):**
+   - Live Render currently reports `providers.imageUpload.configured: true`. When `CLOUDINARY_*` credentials are omitted or placeholder elsewhere, `POST /api/reports/upload-image` fails cleanly with HTTP `503` (`IMAGE_UPLOAD_UNCONFIGURED`), while text-only civic reports and existing records continue working normally.
+4. **Optional Environmental, Licensing & AI Keys:**
+   - Weather runs live through `WeatherAPI.com` (`WEATHER_PRIMARY_PROVIDER=auto`) when `WEATHERAPI_KEY` is configured (3-day daily forecast + 24h hourly on free tier, requiring clickable attribution to `https://www.weatherapi.com/`). Without `WEATHERAPI_KEY`, or when WeatherAPI is on cooldown, weather falls back to `Open-Meteo` (note Open-Meteo's free tier is restricted to non-commercial use under CC BY 4.0).
+   - Without `DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, or `IMD_API_KEY`, air quality continues using modeled `Open-Meteo` feeds (`isOfficialAqi: false`, labeled `Modeled Estimate`).
    - Without `OPENAI_API_KEY` or `GEMINI_API_KEY` (`AI_PROVIDER=none`), the City Intelligence Assistant uses its deterministic fallback engine and image recognition reports unavailable cleanly rather than guessing from text.
 
 ---

@@ -135,7 +135,9 @@ export default function DashboardScreen({ navigation }: Props) {
                       {overview.weather.display.temperature}°{temperatureUnit}
                     </Text>
                     <Text style={styles.envSub} numberOfLines={1}>
-                      {overview.weather.current.condition} • RH {overview.weather.current.humidityPct}%
+                      {overview.weather.current.humidityPct !== null
+                        ? `${overview.weather.current.condition} • RH ${overview.weather.current.humidityPct}%`
+                        : overview.weather.current.condition}
                     </Text>
                   </AppCard>
 

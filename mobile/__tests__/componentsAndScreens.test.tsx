@@ -369,6 +369,51 @@ describe('SERPENTIS Climate Components & Screens', () => {
     expect(Linking.openURL).toHaveBeenCalledWith('https://www.weatherapi.com/');
   });
 
+  it('omits null relative humidity when DashboardScreen receives unavailable weather', async () => {
+    (reportsApi.getCityStatsRequest as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { totalReports: 4, pending: 1, inProgress: 1, resolved: 2, verified: 2, byCategory: [] },
+    });
+    (envApi.getUnifiedOverviewRequest as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: {
+        weather: {
+          available: false,
+          provider: 'Open-Meteo (Unavailable)',
+          attribution: null,
+          dataType: 'modeled',
+          display: { temperature: null },
+          current: { condition: 'Unavailable', humidityPct: null },
+        },
+        airQuality: {
+          overallAqi: 112,
+          aqiCategory: 'Moderate',
+          aqiColorHex: '#EAB308',
+          isOfficialAqi: false,
+        },
+        scores: {
+          environmentalHealth: { score: 74, band: 'Moderate', dataCoveragePct: 100 },
+        },
+        alerts: [],
+      },
+    });
+
+    let tree: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = ReactTestRenderer.create(
+        <ThemeProvider>
+          <CityProvider>
+            <DashboardScreen navigation={mockNav} route={{ ...mockRoute, name: 'Dashboard' }} />
+          </CityProvider>
+        </ThemeProvider>,
+      );
+    });
+
+    const jsonStr = JSON.stringify(tree!.toJSON());
+    expect(jsonStr).toContain('Unavailable');
+    expect(jsonStr).not.toContain('RH %');
+  });
+
   it('renders AirQualityScreen distinguishing modeled vs official CPCB data', async () => {
     (envApi.getAirQualityRequest as jest.Mock).mockResolvedValueOnce({
       success: true,
