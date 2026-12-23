@@ -48,9 +48,11 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
   - Missing `JWT_SECRET`
   - In `NODE_ENV=production`: `JWT_SECRET` shorter than 32 bytes or matching known placeholders (`replace_with_*`, `changeme`, `secret`, `your_jwt_secret`, `serpentis-secret`)
   - In `NODE_ENV=production`: `CORS_ORIGIN` empty or `'*'` (applied uniformly to both Express in `app.ts` and Socket.IO in `socket.ts` via `getCorsOrigins()`)
+  - In `NODE_ENV=production`: invalid or non-HTTPS `WEATHERAPI_BASE_URL` (prevents leaking `WEATHERAPI_KEY` over cleartext external HTTP; `http://localhost` / `127.0.0.1` loopback is warned in production and intended only for local testing)
 - **Non-fatal warnings:**
   - Missing/short/placeholder `PASSWORD_RESET_SECRET` (OTP password reset endpoints fail closed with HTTP `503`, reflected cleanly in `/health` `providers.email.passwordResetSecretConfigured`)
   - Missing or invalid SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) or Cloudinary credentials in production (reflected safely without secrets in `/health` `providers.email` and `providers.imageUpload`, while active SMTP connectivity checks require admin `POST /api/admin/diagnostics/smtp/verify`)
+  - `WEATHER_PRIMARY_PROVIDER` set to an unrecognized value (defaults to `auto`), or `WEATHER_PRIMARY_PROVIDER=weatherapi` set without a valid `WEATHERAPI_KEY` (falls back to Open-Meteo), or placeholder `WEATHERAPI_KEY`
   - `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true` enabled in production
   - Production `MONGO_URI` pointing to `localhost` / `127.0.0.1`
 
@@ -60,7 +62,7 @@ Called via `assertValidServerEnvironment()` in `server/src/server.ts` before `co
 
 All external API keys reside strictly on the Node.js server (`server/.env` locally or platform secret manager on Render):
 - **Core Auth, Proxy & DB:** `NODE_ENV`, `PORT`, `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `PASSWORD_RESET_SECRET`, `CORS_ORIGIN`, `TRUST_PROXY` (`false` locally; `1` behind Render/Cloudflare)
-- **SMTP Email (currently unconfigured on live Render deployment):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
-- **Cloudinary Media (currently unconfigured on live Render deployment):** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-- **Environmental Feeds:** `OPEN_METEO_BASE_URL`, `OPEN_METEO_AQ_BASE_URL`, `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK`, `DATA_GOV_IN_API_KEY`, `DATA_GOV_IN_AQI_RESOURCE_ID`, `OPENAQ_API_BASE_URL`, `OPENAQ_API_KEY`, `IMD_API_BASE_URL`, `IMD_API_KEY`, `IMD_JWT_TOKEN`
+- **SMTP Email:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
+- **Cloudinary Media:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+- **Environmental Feeds:** `WEATHERAPI_KEY`, `WEATHERAPI_BASE_URL`, `WEATHER_PRIMARY_PROVIDER`, `OPEN_METEO_BASE_URL`, `OPEN_METEO_AQ_BASE_URL`, `ENVIRONMENTAL_ALLOW_MOCK_FALLBACK`, `DATA_GOV_IN_API_KEY`, `DATA_GOV_IN_AQI_RESOURCE_ID`, `OPENAQ_API_BASE_URL`, `OPENAQ_API_KEY`, `IMD_API_BASE_URL`, `IMD_API_KEY`, `IMD_JWT_TOKEN`
 - **AI Assistant (optional):** `AI_PROVIDER` (`none` | `openai` | `gemini`), `OPENAI_API_KEY`, `OPENAI_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`
