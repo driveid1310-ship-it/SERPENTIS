@@ -69,6 +69,8 @@ const sosSchema = new Schema(
 sosSchema.index({
   location: '2dsphere',
 });
+sosSchema.index({ status: 1, createdAt: -1 });
+sosSchema.index({ reportedBy: 1, createdAt: -1 });
 
 export type SOSStatus = (typeof SOS_STATUSES)[number];
 export type SOSType = (typeof SOS_TYPES)[number];

@@ -8,6 +8,7 @@ import PublicService, {
 
 import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
 import { escapeRegex } from "../utils/regex.js";
+import { parsePagination } from "../utils/pagination.js";
 
 const isValidCategory = (
   category: string,
@@ -18,14 +19,10 @@ const isValidCategory = (
 };
 
 function getPagination(req: Request) {
-  const page = Math.max(1, Number(req.query.page) || 1);
-  const limit = Math.max(1, Number(req.query.limit) || 10);
-
-  return {
-    page,
-    limit,
-    skip: (page - 1) * limit,
-  };
+  return parsePagination(req.query as Record<string, unknown>, {
+    defaultLimit: 10,
+    maxLimit: 100,
+  });
 }
 
 // =======================================================

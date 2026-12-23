@@ -34,6 +34,7 @@ const commentSchema = new Schema<IComment>(
 );
 
 commentSchema.index({ report: 1 });
+commentSchema.index({ report: 1, createdAt: -1 });
 commentSchema.index({ user: 1 });
 
 const Comment = model<IComment>('Comment', commentSchema);

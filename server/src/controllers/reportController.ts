@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import { updateUserBadges } from '../utils/badgeUtils.js';
 import { updateUserScoreMetrics } from '../utils/trustScoreUtils.js';
+import { deleteCloudinaryAssets } from '../config/cloudinary.js';
 import Comment from '../models/Comment.js';
 import Report, { REPORT_CATEGORIES } from "../models/Report.js";
 import type {
@@ -904,6 +905,7 @@ export async function deleteReport(
     }
 
     await Comment.deleteMany({ report: existingReport._id });
+    await deleteCloudinaryAssets(existingReport.images || []);
     await existingReport.deleteOne();
 
     res.status(200).json({

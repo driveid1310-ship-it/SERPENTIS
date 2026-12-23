@@ -14,6 +14,13 @@ import {
   resetUserPassword,
   verifyPasswordResetOtp,
 } from '../services/passwordResetService.js';
+import type { AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import {
+  buildUserDataExport,
+  changeUserPasswordWithRevocation,
+  deleteUserAndAssociatedData,
+  incrementUserTokenVersion,
+} from '../services/accountLifecycleService.js';
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -27,10 +34,6 @@ function getJwtSecret(): string {
 
 const JWT_EXPIRES_IN: NonNullable<SignOptions['expiresIn']> =
   (process.env.JWT_EXPIRES_IN as NonNullable<SignOptions['expiresIn']>) || '7d';
-
-interface AuthenticatedRequest extends Request {
-  userId?: string;
-}
 
 interface RegisterRequestBody {
   fullName?: string;
@@ -60,6 +63,16 @@ interface ResetPasswordBody {
 interface UpdateCurrentUserBody {
   fullName?: unknown;
   profilePicture?: unknown;
+}
+
+interface ChangePasswordBody {
+  currentPassword?: string;
+  newPassword?: string;
+}
+
+interface DeleteAccountBody {
+  password?: string;
+  confirmation?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -105,13 +118,13 @@ function handlePasswordResetConfigurationError(
   return false;
 }
 
-function generateToken(userId: string): string {
+function generateToken(userId: string, tokenVersion = 0): string {
   const options: SignOptions = {
     expiresIn: JWT_EXPIRES_IN,
   };
 
   return jwt.sign(
-    { userId },
+    { userId, tokenVersion },
     getJwtSecret(),
     options,
   );
@@ -201,7 +214,10 @@ export async function register(
       password,
     });
 
-    const token = generateToken(newUser._id.toString());
+    const token = generateToken(
+      newUser._id.toString(),
+      newUser.tokenVersion ?? 0,
+    );
 
     res.status(201).json({
       success: true,
@@ -271,7 +287,10 @@ export async function login(
       return;
     }
 
-    const token = generateToken(user._id.toString());
+    const token = generateToken(
+      user._id.toString(),
+      user.tokenVersion ?? 0,
+    );
 
     res.status(200).json({
       success: true,
@@ -280,6 +299,31 @@ export async function login(
         user: sanitizeUser(user),
         token,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function logout(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Not authenticated.',
+      });
+      return;
+    }
+
+    await incrementUserTokenVersion(req.userId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Logged out and active session tokens revoked.',
     });
   } catch (error) {
     next(error);
@@ -415,6 +459,176 @@ export async function updateCurrentUser(
       success: true,
       message: 'Profile updated successfully.',
       data: { user: sanitizeUser(user) },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function changePassword(
+  req: AuthenticatedRequest & { body: ChangePasswordBody },
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Not authenticated.',
+      });
+      return;
+    }
+
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      res.status(400).json({
+        success: false,
+        message: 'Current password is required.',
+      });
+      return;
+    }
+
+    if (
+      typeof newPassword !== 'string' ||
+      newPassword.length < 8 ||
+      Buffer.byteLength(newPassword, 'utf8') > 72
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          'Password must be at least 8 characters and no more than 72 bytes.',
+      });
+      return;
+    }
+
+    const result = await changeUserPasswordWithRevocation(
+      req.userId,
+      currentPassword,
+      newPassword,
+    );
+
+    if (result.status === 'not_found') {
+      res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+      return;
+    }
+
+    if (result.status === 'invalid_current_password') {
+      res.status(401).json({
+        success: false,
+        message: 'Current password is incorrect.',
+      });
+      return;
+    }
+
+    if (result.status === 'same_password') {
+      res.status(400).json({
+        success: false,
+        message: 'New password must be different from your current password.',
+      });
+      return;
+    }
+
+    const token = generateToken(result.user._id.toString(), result.tokenVersion);
+
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully. Other sessions have been signed out.',
+      data: {
+        user: sanitizeUser(result.user),
+        token,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function exportMyData(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Not authenticated.',
+      });
+      return;
+    }
+
+    const exportBundle = await buildUserDataExport(req.userId);
+    if (!exportBundle) {
+      res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: exportBundle,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteMyAccount(
+  req: AuthenticatedRequest & { body: DeleteAccountBody },
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Not authenticated.',
+      });
+      return;
+    }
+
+    const { password, confirmation } = req.body ?? {};
+    if (confirmation !== 'DELETE') {
+      res.status(400).json({
+        success: false,
+        message: 'Account deletion requires confirmation="DELETE".',
+      });
+      return;
+    }
+
+    if (typeof password !== 'string' || !password) {
+      res.status(400).json({
+        success: false,
+        message: 'Password confirmation is required to delete your account.',
+      });
+      return;
+    }
+
+    const outcome = await deleteUserAndAssociatedData(req.userId, password);
+    if (outcome === 'not_found') {
+      res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+      return;
+    }
+
+    if (outcome === 'invalid_password') {
+      res.status(401).json({
+        success: false,
+        message: 'Password verification failed.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Account and associated user data deleted successfully.',
     });
   } catch (error) {
     next(error);

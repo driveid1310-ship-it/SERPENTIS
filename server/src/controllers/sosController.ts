@@ -1,9 +1,10 @@
 import type { Request, Response, NextFunction } from 'express';
 import { Types } from 'mongoose';
 
-import SOS, { SOS_TYPES } from '../models/SOS.js';
-import type { SOSType } from '../models/SOS.js';
+import SOS, { SOS_STATUSES, SOS_TYPES } from '../models/SOS.js';
+import type { SOSStatus, SOSType } from '../models/SOS.js';
 import User from '../models/User.js';
+import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 
 interface AuthenticatedRequest extends Request {
   userId?: string;
@@ -153,11 +154,24 @@ export async function getAllSOS(
 ): Promise<void> {
   try {
     const staff = await isStaffViewer(req.userId);
-    const sosList = await SOS.find({
-      status: 'active',
-    })
+    const { page, limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 25, maxLimit: 100 },
+    );
+
+    const requestedStatus =
+      typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const status: SOSStatus = SOS_STATUSES.includes(requestedStatus as SOSStatus)
+      ? (requestedStatus as SOSStatus)
+      : 'active';
+
+    const filter = { status };
+    const total = await SOS.countDocuments(filter);
+    const sosList = await SOS.find(filter)
       .populate('reportedBy', 'fullName email phone')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
 
     const sanitized = sosList.map((doc) => sanitizeSosForViewer(doc, req.userId, staff));
 
@@ -165,7 +179,8 @@ export async function getAllSOS(
       success: true,
       data: {
         sos: sanitized,
-        count: sanitized.length,
+        count: total,
+        pagination: buildPaginationMeta(page, limit, total),
       },
     });
   } catch (error) {

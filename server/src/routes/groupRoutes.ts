@@ -17,7 +17,7 @@ const router = Router();
 router.get('/', getGroups);
 router.get('/my', authMiddleware as any, getMyGroups);
 router.get('/:id', authMiddleware as any, getGroupDetails);
-router.get('/:id/members', getGroupMembers);
+router.get('/:id/members', authMiddleware as any, getGroupMembers);
 
 // Protected routes
 router.post('/', authMiddleware as any, createGroup);

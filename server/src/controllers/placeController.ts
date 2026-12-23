@@ -11,6 +11,7 @@ import PlaceFavorite from "../models/PlaceFavorite.js";
 
 import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
 import { escapeRegex } from "../utils/regex.js";
+import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
 // ===============================
 // Get All Places
 // ===============================
@@ -20,10 +21,10 @@ export async function getAllPlaces(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
-
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 10, maxLimit: 100 },
+    );
 
     const total = await Place.countDocuments();
 
@@ -39,12 +40,7 @@ export async function getAllPlaces(
       success: true,
       data: {
         places,
-        pagination: {
-          page,
-          limit,
-          total,
-          totalPages: Math.ceil(total / limit),
-        },
+        pagination: buildPaginationMeta(page, limit, total),
       },
     });
   } catch (error) {
@@ -139,9 +135,10 @@ export async function searchPlaces(
       return;
     }
 
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 10, maxLimit: 100 },
+    );
 
     const safeQuery = escapeRegex(query);
     const filter = {
@@ -512,6 +509,14 @@ export async function deleteReview(
       res.status(401).json({
         success: false,
         message: "Unauthorized",
+      });
+      return;
+    }
+
+    if (!isValidObjectId(req.params.reviewId)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid review ID.",
       });
       return;
     }

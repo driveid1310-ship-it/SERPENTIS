@@ -2,6 +2,7 @@ import type { Response, NextFunction } from "express";
 import { Types, isValidObjectId } from "mongoose";
 import Notification from "../models/Notification.js";
 import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
+import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
 
 // ===============================
 // Get User Notifications
@@ -21,15 +22,24 @@ export async function getNotifications(
     }
 
     const userId = new Types.ObjectId(req.userId);
+    const { page, limit, skip } = parsePagination(
+      req.query as Record<string, unknown>,
+      { defaultLimit: 30, maxLimit: 100 },
+    );
 
+    const total = await Notification.countDocuments({ user: userId });
     const notifications = await Notification.find({
       user: userId,
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
 
     res.status(200).json({
       success: true,
       data: {
         notifications,
+        pagination: buildPaginationMeta(page, limit, total),
       },
     });
   } catch (error) {
