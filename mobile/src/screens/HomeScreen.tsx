@@ -27,8 +27,10 @@ import type { ReportStatus } from '../types/report';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import { getUnifiedOverviewRequest } from '../api/environment';
 import type { UnifiedOverviewData } from '../types/environment';
+import { normalizeTrustScore } from '../types/user';
 import { ensureNotificationPermissionOnce } from '../utils/notificationPermission';
 
 type HomeScreenProps = NativeStackScreenProps<RootStackParamList, 'Home'>;
@@ -87,6 +89,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { selectedCity, temperatureUnit } = useCity();
   const [climateOverview, setClimateOverview] = useState<UnifiedOverviewData | null>(null);
+  const [climateError, setClimateError] = useState<string | null>(null);
   const { user, refreshUser } = useAuth();
   const {
     status: trendingStatus,
@@ -109,31 +112,41 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
     (notification) => !notification.isRead,
   ).length;
 
+  const loadClimateOverview = useCallback(() => {
+    setClimateError(null);
+    getUnifiedOverviewRequest({ slug: selectedCity.slug, unit: temperatureUnit })
+      .then((res) => {
+        if (res.success && 'data' in res) {
+          setClimateOverview(res.data);
+        } else {
+          setClimateError('Live climate data is unavailable right now.');
+        }
+      })
+      .catch((err) => {
+        setClimateError(
+          getApiErrorMessage(err, 'Live climate data could not be loaded.'),
+        );
+      });
+  }, [selectedCity.slug, temperatureUnit]);
+
   useFocusEffect(
     useCallback(() => {
       refetchTrending();
       refetchRecent();
       refetchNotifications();
       refreshUser().catch(() => {});
-      getUnifiedOverviewRequest({ slug: selectedCity.slug, unit: temperatureUnit })
-        .then((res) => {
-          if (res.success && 'data' in res) {
-            setClimateOverview(res.data);
-          }
-        })
-        .catch(() => {});
+      loadClimateOverview();
     }, [
       refetchTrending,
       refetchRecent,
       refetchNotifications,
       refreshUser,
-      selectedCity.slug,
-      temperatureUnit,
+      loadClimateOverview,
     ]),
   );
 
   const firstName = user?.fullName?.split(' ')[0] || 'Citizen';
-  const trustScore = Math.min(Math.max(user?.trustScore ?? 0, 0), 100);
+  const trustScore = normalizeTrustScore(user?.trustScore);
   const alertCount = climateOverview?.alerts.length ?? 0;
 
   const getActionToneColors = (tone: QuickActionItem['tone']) => {
@@ -233,7 +246,9 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                 <Text style={styles.climateStatLabel}>WEATHER</Text>
               </View>
               <Text style={styles.climateStatValue}>
-                {climateOverview
+                {climateOverview &&
+                climateOverview.weather?.display?.temperature !== null &&
+                climateOverview.weather?.display?.temperature !== undefined
                   ? `${climateOverview.weather.display.temperature}°${temperatureUnit}`
                   : '—'}
               </Text>
@@ -293,6 +308,16 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
               attribution={climateOverview.weather.attribution}
               containerStyle={styles.climateAttribution}
             />
+          ) : climateError ? (
+            <Pressable
+              onPress={loadClimateOverview}
+              style={styles.climateErrorRow}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading climate data"
+            >
+              <AppIcon name="alert-circle" size="xs" color={theme.colors.warning} />
+              <Text style={styles.climateErrorText}>{climateError} Tap to retry.</Text>
+            </Pressable>
           ) : null}
         </AppCard>
 
@@ -305,7 +330,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
             </View>
 
             <View style={styles.scoreBadge}>
-              <Text style={styles.scoreValue}>{user?.trustScore ?? 0}</Text>
+              <Text style={styles.scoreValue}>{trustScore}</Text>
               <Text style={styles.scoreLabel}>/100</Text>
             </View>
           </View>
@@ -638,6 +663,17 @@ const createStyles = (theme: ThemeTokens) =>
     climateAttribution: {
       justifyContent: 'flex-start',
       marginTop: theme.spacing.sm,
+    },
+    climateErrorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginTop: theme.spacing.sm,
+    },
+    climateErrorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.warning,
+      flex: 1,
     },
     trustCard: {
       marginBottom: theme.spacing.md,

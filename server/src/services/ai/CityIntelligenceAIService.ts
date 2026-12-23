@@ -14,6 +14,7 @@ import type {
 } from '../data-providers/types.js';
 import type { IEnvironmentalAlert } from '../../models/EnvironmentalAlert.js';
 import Report from '../../models/Report.js';
+import { buildCityReportFilter } from '../../utils/locationFilter.js';
 
 const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_VISION_REDIRECTS = 3;
@@ -1084,6 +1085,7 @@ export class CityIntelligenceAIService {
 
     try {
       const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const cityFilter = buildCityReportFilter(location);
       const [wlCount, hotspotAgg] = await Promise.all([
         Report.countDocuments({
           category: { $in: ['waterlogging', 'drainage-blockage'] },
@@ -1096,7 +1098,7 @@ export class CityIntelligenceAIService {
           },
         }),
         Report.aggregate([
-          { $match: { createdAt: { $gte: since7d } } },
+          { $match: { ...cityFilter, createdAt: { $gte: since7d } } },
           { $group: { _id: '$category', count: { $sum: 1 } } },
           { $sort: { count: -1 } },
           { $limit: 5 },
@@ -1163,8 +1165,9 @@ export class CityIntelligenceAIService {
     let recurringHotspots: Array<{ category: string; count: number; unresolved: number }> = [];
     try {
       const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const cityFilter = buildCityReportFilter(location);
       const agg = await Report.aggregate([
-        { $match: { createdAt: { $gte: since30d } } },
+        { $match: { ...cityFilter, createdAt: { $gte: since30d } } },
         {
           $group: {
             _id: '$category',

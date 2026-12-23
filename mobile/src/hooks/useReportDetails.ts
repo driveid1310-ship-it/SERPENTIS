@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Alert } from 'react-native';
-import type { Report } from '../types/report';
+import type { Report, ReportCategory, ReportStatus } from '../types/report';
 import type { Comment } from '../types/comment';
 import {
   fetchReportById,
@@ -9,18 +9,23 @@ import {
   addUpvote,
   removeUpvote,
   toggleObservation as toggleObservationService,
+  updateReportStatusMod,
+  updateReportCreator,
+  deleteReport as deleteReportService,
 } from '../services/reportService';
 import { useAuth } from './useAuth';
 
 export function useReportDetails(reportId: string) {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [report, setReport] = useState<Report | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  
+
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [isUpdatingReport, setIsUpdatingReport] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const isUpvoted =
     user && report ? report.upvotes.includes(user.id) : false;
@@ -111,19 +116,85 @@ export function useReportDetails(reportId: string) {
     }
   }, [user, report, isUpvoted]);
 
-  const changeStatus = useCallback(async (newStatus: import('../types/report').ReportStatus) => {
-    if (!report) return false;
-    try {
-      const { updateReportStatusMod, updateReportCreator } = await import('../services/reportService');
-      const updated = user?.role === 'moderator' || user?.role === 'admin' 
-        ? await updateReportStatusMod(report._id, newStatus)
-        : await updateReportCreator(report._id, { status: newStatus });
-      setReport(updated);
-      return true;
-    } catch {
-      return false;
+  const changeStatus = useCallback(
+    async (newStatus: ReportStatus): Promise<{ ok: boolean; error?: string }> => {
+      if (!report) {
+        return { ok: false, error: 'Report details are unavailable.' };
+      }
+      const isStaff = user?.role === 'moderator' || user?.role === 'admin';
+      if (!isStaff) {
+        const msg = 'Only moderators or administrators can update report status.';
+        setActionError(msg);
+        return { ok: false, error: msg };
+      }
+
+      setActionError(null);
+      setIsUpdatingReport(true);
+      try {
+        const updated = await updateReportStatusMod(report._id, newStatus);
+        setReport(updated);
+        refreshUser().catch(() => {});
+        return { ok: true };
+      } catch (error) {
+        const msg =
+          error instanceof Error
+            ? error.message
+            : 'Unable to update report status. Please try again.';
+        setActionError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setIsUpdatingReport(false);
+      }
+    },
+    [report, user?.role, refreshUser],
+  );
+
+  const editReport = useCallback(
+    async (payload: {
+      title: string;
+      description: string;
+      category: ReportCategory;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      if (!report) {
+        return { ok: false, error: 'Report details are unavailable.' };
+      }
+      setActionError(null);
+      setIsUpdatingReport(true);
+      try {
+        const updated = await updateReportCreator(report._id, payload);
+        setReport(updated);
+        return { ok: true };
+      } catch (error) {
+        const msg =
+          error instanceof Error ? error.message : 'Unable to save report edits.';
+        setActionError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setIsUpdatingReport(false);
+      }
+    },
+    [report],
+  );
+
+  const removeReport = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!report) {
+      return { ok: false, error: 'Report details are unavailable.' };
     }
-  }, [report, user]);
+    setActionError(null);
+    setIsUpdatingReport(true);
+    try {
+      await deleteReportService(report._id);
+      refreshUser().catch(() => {});
+      return { ok: true };
+    } catch (error) {
+      const msg =
+        error instanceof Error ? error.message : 'Unable to delete report.';
+      setActionError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setIsUpdatingReport(false);
+    }
+  }, [report, refreshUser]);
 
   return {
     report,
@@ -132,6 +203,8 @@ export function useReportDetails(reportId: string) {
     errorMessage,
     isPostingComment,
     commentError,
+    isUpdatingReport,
+    actionError,
     isUpvoted,
     isObserved,
     retry: loadData,
@@ -139,5 +212,7 @@ export function useReportDetails(reportId: string) {
     toggleUpvote,
     toggleObservation,
     changeStatus,
+    editReport,
+    removeReport,
   };
 }

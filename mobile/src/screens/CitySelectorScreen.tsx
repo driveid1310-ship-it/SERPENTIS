@@ -9,10 +9,13 @@ import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import { listLocationsRequest } from '../api/environment';
 import type { CityCatalogItem } from '../types/environment';
 
@@ -27,9 +30,11 @@ export default function CitySelectorScreen({ navigation }: Props) {
   const [stage, setStage] = useState<'all' | 'pilot' | 'state' | 'national'>('all');
   const [cities, setCities] = useState<CityCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchCities = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await listLocationsRequest({
         stage: stage === 'all' ? undefined : stage,
@@ -37,9 +42,11 @@ export default function CitySelectorScreen({ navigation }: Props) {
       });
       if (res.success && 'data' in res) {
         setCities(res.data.cities);
+      } else {
+        setError('Unable to load city directory right now.');
       }
-    } catch {
-      // keep existing
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load supported cities.'));
     } finally {
       setLoading(false);
     }
@@ -101,6 +108,23 @@ export default function CitySelectorScreen({ navigation }: Props) {
 
         {loading ? (
           <SkeletonList count={4} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load cities"
+            message={error}
+            onRetry={fetchCities}
+          />
+        ) : cities.length === 0 ? (
+          <EmptyState
+            icon="map-pin"
+            title="No matching cities found"
+            description="Try a different city, district, or state name, or reset the rollout stage filter."
+            actionLabel="Reset Filters"
+            onActionPress={() => {
+              setQuery('');
+              setStage('all');
+            }}
+          />
         ) : (
           <View style={styles.listWrap}>
             {cities.map((c) => {

@@ -19,6 +19,7 @@ import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import BottomSheet from '../components/Sheet/BottomSheet';
+import ConfirmDialog from '../components/Dialog/ConfirmDialog';
 import SafeImage from '../components/Media/SafeImage';
 import EmptyState from '../components/Feedback/EmptyState';
 import ErrorState from '../components/Feedback/ErrorState';
@@ -32,7 +33,11 @@ import { useAuth } from '../hooks/useAuth';
 import { getMyGroupsRequest, type Group } from '../api/groups';
 import { initSocket } from '../services/socket';
 import type { Comment } from '../types/comment';
-import type { ReportStatus } from '../types/report';
+import {
+  REPORT_CATEGORY_OPTIONS,
+  type ReportCategory,
+  type ReportStatus,
+} from '../types/report';
 
 type ReportDetailsScreenProps = NativeStackScreenProps<
   RootStackParamList,
@@ -105,6 +110,8 @@ export default function ReportDetailsScreen({
     errorMessage,
     isPostingComment,
     commentError,
+    isUpdatingReport,
+    actionError,
     isUpvoted,
     isObserved,
     retry,
@@ -112,15 +119,77 @@ export default function ReportDetailsScreen({
     toggleUpvote,
     toggleObservation,
     changeStatus,
+    editReport,
+    removeReport,
   } = useReportDetails(reportId);
 
   const [commentText, setCommentText] = useState('');
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [officialModalVisible, setOfficialModalVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [deleteDialogVisible, setDeleteDialogVisible] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editCategory, setEditCategory] = useState<ReportCategory>('other');
+  const [editValidationError, setEditValidationError] = useState<string | null>(null);
   const [sharedGroup, setSharedGroup] = useState<Group | null>(null);
   const [myGroups, setMyGroups] = useState<Group[]>([]);
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [sharing, setSharing] = useState(false);
+
+  const openEditModal = useCallback(() => {
+    if (!report) return;
+    setEditTitle(report.title);
+    setEditDescription(report.description);
+    setEditCategory(report.category);
+    setEditValidationError(null);
+    setEditModalVisible(true);
+  }, [report]);
+
+  const handleSaveEdit = useCallback(async () => {
+    const trimmedTitle = editTitle.trim();
+    const trimmedDesc = editDescription.trim();
+    if (trimmedTitle.length < 3) {
+      setEditValidationError('Title must be at least 3 characters long.');
+      return;
+    }
+    if (trimmedDesc.length < 10) {
+      setEditValidationError('Description must be at least 10 characters long.');
+      return;
+    }
+    setEditValidationError(null);
+    const result = await editReport({
+      title: trimmedTitle,
+      description: trimmedDesc,
+      category: editCategory,
+    });
+    if (result.ok) {
+      setEditModalVisible(false);
+    } else if (result.error) {
+      setEditValidationError(result.error);
+    }
+  }, [editCategory, editDescription, editReport, editTitle]);
+
+  const handleConfirmDelete = useCallback(async () => {
+    const result = await removeReport();
+    if (result.ok) {
+      setDeleteDialogVisible(false);
+      navigation.goBack();
+    } else {
+      setDeleteDialogVisible(false);
+      Alert.alert('Unable to Delete', result.error ?? 'Failed to delete report.');
+    }
+  }, [navigation, removeReport]);
+
+  const handleModStatusChange = useCallback(
+    async (nextStatus: ReportStatus) => {
+      const result = await changeStatus(nextStatus);
+      if (!result.ok && result.error) {
+        Alert.alert('Status Update Failed', result.error);
+      }
+    },
+    [changeStatus],
+  );
 
   const handleOfficialFilingUpdated = useCallback(() => {
     retry();
@@ -327,36 +396,81 @@ export default function ReportDetailsScreen({
             </View>
           )}
 
-          {user &&
-          (user.id === report.reportedBy?._id ||
-            user.role === 'moderator' ||
-            user.role === 'admin') ? (
+          {user && (user.role === 'moderator' || user.role === 'admin') ? (
             <View style={styles.moderatorBlock}>
-              <Text style={styles.moderatorTitle}>
-                {user.role === 'moderator' || user.role === 'admin'
-                  ? 'Moderator Tools'
-                  : 'Manage Your Report'}
-              </Text>
+              <Text style={styles.moderatorTitle}>Moderator Tools</Text>
+              {actionError ? (
+                <Text style={styles.actionErrorText}>{actionError}</Text>
+              ) : null}
               <ButtonGroup style={styles.modButtons}>
                 {report.status !== 'in-progress' ? (
                   <AppButton
                     label="Mark In Progress"
-                    onPress={() => changeStatus('in-progress')}
+                    onPress={() => handleModStatusChange('in-progress')}
                     variant="outline"
                     size="sm"
                     fullWidth={false}
+                    disabled={isUpdatingReport}
+                    loading={isUpdatingReport}
                     style={styles.modBtn}
                   />
                 ) : null}
                 {report.status !== 'resolved' ? (
                   <AppButton
                     label="Mark Resolved"
-                    onPress={() => changeStatus('resolved')}
+                    onPress={() => handleModStatusChange('resolved')}
                     size="sm"
                     fullWidth={false}
+                    disabled={isUpdatingReport}
+                    loading={isUpdatingReport}
                     style={styles.modBtn}
                   />
                 ) : null}
+                {report.status !== 'rejected' ? (
+                  <AppButton
+                    label="Mark Rejected"
+                    onPress={() => handleModStatusChange('rejected')}
+                    variant="destructive"
+                    size="sm"
+                    fullWidth={false}
+                    disabled={isUpdatingReport}
+                    loading={isUpdatingReport}
+                    style={styles.modBtn}
+                  />
+                ) : null}
+              </ButtonGroup>
+            </View>
+          ) : null}
+
+          {user && user.id === report.reportedBy?._id ? (
+            <View style={styles.moderatorBlock}>
+              <Text style={styles.moderatorTitle}>Manage Your Report</Text>
+              {actionError &&
+              user.role !== 'moderator' &&
+              user.role !== 'admin' ? (
+                <Text style={styles.actionErrorText}>{actionError}</Text>
+              ) : null}
+              <ButtonGroup style={styles.modButtons}>
+                <AppButton
+                  label="Edit Report"
+                  onPress={openEditModal}
+                  variant="outline"
+                  size="sm"
+                  fullWidth={false}
+                  disabled={isUpdatingReport}
+                  leftIcon={<AppIcon name="file-text" size="xs" color={theme.colors.primary} />}
+                  style={styles.modBtn}
+                />
+                <AppButton
+                  label="Delete Report"
+                  onPress={() => setDeleteDialogVisible(true)}
+                  variant="destructive"
+                  size="sm"
+                  fullWidth={false}
+                  disabled={isUpdatingReport}
+                  leftIcon={<AppIcon name="trash-2" size="xs" color={theme.colors.error} />}
+                  style={styles.modBtn}
+                />
               </ButtonGroup>
             </View>
           ) : null}
@@ -400,7 +514,10 @@ export default function ReportDetailsScreen({
     isObserved,
     toggleObservation,
     user,
-    changeStatus,
+    actionError,
+    isUpdatingReport,
+    handleModStatusChange,
+    openEditModal,
     openShareModal,
     styles,
     theme,
@@ -549,6 +666,76 @@ export default function ReportDetailsScreen({
           theme={theme}
         />
       ) : null}
+
+      <BottomSheet
+        visible={editModalVisible}
+        onClose={() => setEditModalVisible(false)}
+        title="Edit Report"
+        subtitle="Update your civic report details"
+      >
+        <AppInput
+          label="Title"
+          value={editTitle}
+          onChangeText={setEditTitle}
+          placeholder="Concise issue summary"
+          maxLength={120}
+        />
+        <AppInput
+          label="Description"
+          value={editDescription}
+          onChangeText={setEditDescription}
+          placeholder="Describe what you observed"
+          multiline
+          maxLength={1000}
+        />
+        <Text style={styles.editCategoryLabel}>Category</Text>
+        <View style={styles.editCategoryWrap}>
+          {REPORT_CATEGORY_OPTIONS.map((opt) => (
+            <ChoiceChip
+              key={opt.key}
+              label={opt.label}
+              selected={editCategory === opt.key}
+              onPress={() => setEditCategory(opt.key)}
+              size="sm"
+            />
+          ))}
+        </View>
+        {editValidationError ? (
+          <Text style={styles.actionErrorText}>{editValidationError}</Text>
+        ) : null}
+        <ButtonGroup>
+          <AppButton
+            label="Cancel"
+            variant="secondary"
+            size="md"
+            fullWidth={false}
+            onPress={() => setEditModalVisible(false)}
+            disabled={isUpdatingReport}
+            style={styles.modBtn}
+          />
+          <AppButton
+            label="Save Changes"
+            size="md"
+            fullWidth={false}
+            onPress={handleSaveEdit}
+            loading={isUpdatingReport}
+            disabled={isUpdatingReport}
+            style={styles.modBtn}
+          />
+        </ButtonGroup>
+      </BottomSheet>
+
+      <ConfirmDialog
+        visible={deleteDialogVisible}
+        title="Delete Report?"
+        message="This will permanently remove your report and its comments. This action cannot be undone."
+        icon="trash-2"
+        confirmLabel="Delete Report"
+        destructive
+        loading={isUpdatingReport}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteDialogVisible(false)}
+      />
     </Screen>
   );
 }
@@ -634,6 +821,23 @@ const createStyles = (theme: ThemeTokens) =>
     },
     modBtn: {
       flex: 1,
+    },
+    actionErrorText: {
+      color: theme.colors.error,
+      fontSize: theme.typography.fontSizes.xs,
+      marginBottom: theme.spacing.sm,
+    },
+    editCategoryLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.semibold,
+      color: theme.colors.textSecondary,
+      marginBottom: theme.spacing.xs,
+    },
+    editCategoryWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginBottom: theme.spacing.md,
     },
     actionRow: {
       borderTopWidth: 1,

@@ -13,6 +13,7 @@ import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import { askAssistantRequest, getAssistantSummaryRequest } from '../api/environment';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CityAssistant'>;
@@ -34,14 +35,28 @@ export default function CityAssistantScreen({ navigation }: Props) {
   const [asking, setAsking] = useState(false);
   const [reply, setReply] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadSummary = useCallback(() => {
+    setSummaryError(null);
     getAssistantSummaryRequest({ slug: selectedCity.slug })
       .then((res) => {
-        if (res.success && 'data' in res) setSummary(res.data);
+        if (res.success && 'data' in res) {
+          setSummary(res.data);
+        } else {
+          setSummaryError('Daily briefing is unavailable right now.');
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        setSummaryError(
+          getApiErrorMessage(err, 'Daily briefing is temporarily unavailable.'),
+        );
+      });
   }, [selectedCity.slug]);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
 
   const handleAsk = useCallback(
     async (qText?: string) => {
@@ -91,6 +106,18 @@ export default function CityAssistantScreen({ navigation }: Props) {
             {summary.patterns?.predictiveNote ? (
               <Text style={styles.metaText}>{summary.patterns.predictiveNote}</Text>
             ) : null}
+          </AppCard>
+        ) : summaryError ? (
+          <AppCard variant="tinted" style={styles.card}>
+            <Text style={styles.metaText}>{summaryError}</Text>
+            <AppButton
+              label="Retry Briefing"
+              onPress={loadSummary}
+              variant="outline"
+              size="sm"
+              fullWidth={false}
+              style={styles.retryBriefingBtn}
+            />
           </AppCard>
         ) : null}
 
@@ -225,5 +252,9 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.primary,
       marginTop: theme.spacing.sm,
       fontWeight: theme.typography.fontWeights.medium,
+    },
+    retryBriefingBtn: {
+      marginTop: theme.spacing.xs,
+      alignSelf: 'flex-start',
     },
   });

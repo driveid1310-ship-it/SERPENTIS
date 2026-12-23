@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -8,10 +8,12 @@ import AppCard from '../components/Card/AppCard';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge, type StatusTone } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { getMyContributionsRequest } from '../api/users';
+import { getApiErrorMessage } from '../config/axios';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ContributionHistory'>;
 
@@ -27,30 +29,42 @@ export default function ContributionHistoryScreen({ navigation }: Props) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [contributions, setContributions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadContributions = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getMyContributionsRequest();
+      if (res.success && 'data' in res) {
+        setContributions(res.data.contributions);
+      } else {
+        setError(res.message || 'Unable to load contribution history.');
+      }
+    } catch (err) {
+      setError(
+        getApiErrorMessage(err, 'Could not load contribution history right now.'),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let isActive = true;
-    getMyContributionsRequest()
-      .then((res) => {
-        if (isActive) {
-          if (res.success && 'data' in res) {
-            setContributions(res.data.contributions);
-          }
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (isActive) setLoading(false);
-      });
-    return () => {
-      isActive = false;
-    };
-  }, []);
+    loadContributions();
+  }, [loadContributions]);
 
   const renderItem = ({ item }: { item: any }) => {
     const isReport = item.type === 'REPORT';
     return (
-      <AppCard style={styles.card}>
+      <AppCard
+        style={styles.card}
+        onPress={
+          isReport && item.id
+            ? () => navigation.navigate('ReportDetails', { reportId: String(item.id) })
+            : undefined
+        }
+      >
         <View style={styles.row}>
           <View
             style={[
@@ -101,6 +115,12 @@ export default function ContributionHistoryScreen({ navigation }: Props) {
       <View style={styles.content}>
         {loading ? (
           <SkeletonList count={4} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load contributions"
+            message={error}
+            onRetry={loadContributions}
+          />
         ) : (
           <FlatList
             data={contributions}

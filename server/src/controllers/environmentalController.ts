@@ -19,6 +19,7 @@ import {
   INDIA_STATES_AND_UTS,
   indiaLocationService,
 } from '../services/location/IndiaLocationService.js';
+import { buildCityReportFilter } from '../utils/locationFilter.js';
 import { smartCityCapabilitiesService } from '../services/smartcity/SmartCityCapabilitiesService.js';
 import { weatherService } from '../services/weather/WeatherService.js';
 
@@ -145,6 +146,7 @@ export async function getUnifiedOverview(
       airQualityService.getAirQuality(location, { forceRefresh }),
     ]);
 
+    const cityReportFilter = buildCityReportFilter(location);
     const [alerts, scores, civicTotals] = await Promise.all([
       environmentalAlertService.syncAndGetActiveAlerts({
         location,
@@ -157,10 +159,10 @@ export async function getUnifiedOverview(
         airQuality,
       ),
       Promise.all([
-        Report.countDocuments(),
-        Report.countDocuments({ status: 'pending' }),
-        Report.countDocuments({ status: 'in-progress' }),
-        Report.countDocuments({ status: 'resolved' }),
+        Report.countDocuments(cityReportFilter),
+        Report.countDocuments({ ...cityReportFilter, status: 'pending' }),
+        Report.countDocuments({ ...cityReportFilter, status: 'in-progress' }),
+        Report.countDocuments({ ...cityReportFilter, status: 'resolved' }),
         PublicService.countDocuments({
           location: {
             $near: {
@@ -316,6 +318,14 @@ export async function getAlerts(
         count: activeAlerts.length,
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
+        weatherProvider: weatherOutcome.weather?.provider ?? null,
+        weatherDataType: weatherOutcome.weather?.dataType ?? 'unavailable',
+        weatherIsStale: weatherOutcome.weather?.isStale ?? true,
+        airQualityProvider: airQuality.provider,
+        airQualityDataType: airQuality.dataType,
+        airQualityIsOfficial: airQuality.isOfficialAqi,
+        airQualityIsMockFallback: airQuality.isMockFallback,
+        airQualityIsStale: airQuality.isStale,
         retrievedAt: new Date().toISOString(),
       },
     });
