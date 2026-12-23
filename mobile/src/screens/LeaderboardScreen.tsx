@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -8,21 +8,24 @@ import AppCard from '../components/Card/AppCard';
 import SafeImage from '../components/Media/SafeImage';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { getLeaderboardRequest } from '../api/users';
+import { getApiErrorMessage } from '../config/axios';
 import { useAuth } from '../hooks/useAuth';
+import { normalizeTrustScore } from '../types/user';
 import type { AppIconName } from '../components/Icon/AppIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Leaderboard'>;
 
 const getRankMeta = (
-  trustScore: number,
+  reputationPoints: number,
 ): { label: string; icon: AppIconName } => {
-  if (trustScore >= 500) return { label: 'City Champion', icon: 'trophy' };
-  if (trustScore >= 250) return { label: 'Community Guardian', icon: 'shield' };
-  if (trustScore >= 100) return { label: 'Active Guardian', icon: 'star' };
+  if (reputationPoints >= 500) return { label: 'City Champion', icon: 'trophy' };
+  if (reputationPoints >= 250) return { label: 'Community Guardian', icon: 'shield' };
+  if (reputationPoints >= 100) return { label: 'Active Guardian', icon: 'star' };
   return { label: 'Contributor', icon: 'award' };
 };
 
@@ -32,30 +35,37 @@ export default function LeaderboardScreen({ navigation }: Props) {
   const { user } = useAuth();
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadLeaderboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getLeaderboardRequest();
+      if (res.success && 'data' in res) {
+        setLeaderboard(res.data.leaderboard);
+      } else {
+        setError(res.message || 'Unable to load community leaderboard.');
+      }
+    } catch (err) {
+      setError(
+        getApiErrorMessage(err, 'Could not load community leaderboard right now.'),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let isActive = true;
-    getLeaderboardRequest()
-      .then((res) => {
-        if (isActive) {
-          if (res.success && 'data' in res) {
-            setLeaderboard(res.data.leaderboard);
-          }
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (isActive) setLoading(false);
-      });
-    return () => {
-      isActive = false;
-    };
-  }, []);
+    loadLeaderboard();
+  }, [loadLeaderboard]);
 
   const renderItem = ({ item, index }: { item: any; index: number }) => {
     const isMe = item._id === user?.id;
     const isTop3 = index < 3;
-    const rankMeta = getRankMeta(item.trustScore);
+    const repPoints = item.reputationPoints ?? 0;
+    const trustPct = normalizeTrustScore(item.trustScore);
+    const rankMeta = getRankMeta(repPoints);
     const medalColor =
       index === 0
         ? '#F59E0B'
@@ -113,7 +123,7 @@ export default function LeaderboardScreen({ navigation }: Props) {
               />
             </View>
             <Text style={styles.stats}>
-              {item.trustScore} Trust • {item.resolvedReports} Resolved
+              {repPoints} Rep • Trust {trustPct}/100 • {item.resolvedReports ?? 0} Resolved
             </Text>
           </View>
         </View>
@@ -131,6 +141,12 @@ export default function LeaderboardScreen({ navigation }: Props) {
       <View style={styles.content}>
         {loading ? (
           <SkeletonList count={5} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load leaderboard"
+            message={error}
+            onRetry={loadLeaderboard}
+          />
         ) : (
           <FlatList
             data={leaderboard}

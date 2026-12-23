@@ -11,6 +11,7 @@ import ConfirmDialog from '../components/Dialog/ConfirmDialog';
 import SafeImage from '../components/Media/SafeImage';
 import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useAuth } from '../hooks/useAuth';
+import { normalizeTrustScore } from '../types/user';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 
@@ -157,11 +158,19 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
           <Text style={styles.email}>{email}</Text>
           <View style={styles.badgeWrap}>
             <StatusBadge
-              label={`Trust Score: ${user?.trustScore ?? 0}/100`}
+              label={`Trust Score: ${normalizeTrustScore(user?.trustScore)}/100`}
               tone="primary"
               icon="shield-check"
               size="md"
             />
+            {typeof user?.reputationPoints === 'number' ? (
+              <StatusBadge
+                label={`Reputation: ${user.reputationPoints} pts`}
+                tone="info"
+                icon="award"
+                size="md"
+              />
+            ) : null}
           </View>
         </AppCard>
 
@@ -322,6 +331,10 @@ const createStyles = (theme: ThemeTokens) =>
     },
     badgeWrap: {
       marginTop: theme.spacing.md,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+      gap: theme.spacing.xs,
     },
     sectionHeader: {
       marginTop: theme.spacing.md,

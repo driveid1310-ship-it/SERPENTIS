@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import { updateUserBadges } from '../utils/badgeUtils.js';
+import { updateUserScoreMetrics } from '../utils/trustScoreUtils.js';
+import Comment from '../models/Comment.js';
 import Report, { REPORT_CATEGORIES } from "../models/Report.js";
 import type {
   ReportCategory,
@@ -467,13 +469,11 @@ export async function createReport(
 
     const newReport = await Report.create(reportData);
 
-    // Update user reputation
-    await User.findByIdAndUpdate(req.userId, {
-      $inc: {
-        reputationPoints: 10,
-        trustScore: 2,
-        totalReports: 1,
-      },
+    // Update user reputation & bounded trust score
+    await updateUserScoreMetrics(req.userId, {
+      reputationDelta: 10,
+      trustDelta: 2,
+      totalReportsDelta: 1,
     });
 
     // Update user badges
@@ -801,22 +801,22 @@ export async function updateReport(
       existingReport.category = category;
     }
 
-    if (status !== undefined) {
-      if (!VALID_STATUSES.includes(status)) {
-        res.status(400).json({
-          success: false,
-          message: 'Invalid status provided.',
-        });
-        return;
-      }
-      if (status === 'in-progress' || status === 'rejected') {
-        res.status(403).json({
-          success: false,
-          message: 'Creators cannot mark reports as in-progress or rejected.',
-        });
-        return;
-      }
-      existingReport.status = status;
+    if (
+      status !== undefined ||
+      priority !== undefined ||
+      isDuplicate !== undefined ||
+      'verified' in (req.body as Record<string, unknown>)
+    ) {
+      res.status(403).json({
+        success: false,
+        message:
+          'Only moderators or administrators can update report status, priority, verification, or duplicate flags.',
+      });
+      return;
+    }
+
+    if (isAnonymous !== undefined && typeof isAnonymous === 'boolean') {
+      existingReport.isAnonymous = isAnonymous;
     }
 
     if (location !== undefined) {
@@ -894,7 +894,8 @@ export async function deleteReport(
       return;
     }
 
-    if (existingReport.reportedBy.toString() !== req.userId) {
+    const isStaff = req.userRole === 'moderator' || req.userRole === 'admin';
+    if (existingReport.reportedBy.toString() !== req.userId && !isStaff) {
       res.status(403).json({
         success: false,
         message: 'You are not authorized to delete this report.',
@@ -902,6 +903,7 @@ export async function deleteReport(
       return;
     }
 
+    await Comment.deleteMany({ report: existingReport._id });
     await existingReport.deleteOne();
 
     res.status(200).json({
@@ -1136,53 +1138,76 @@ export async function updateReportStatus(
 
     // Store previous status
     const previousStatus = report.status;
+    const reporterId = report.reportedBy.toString();
 
     // Update status
     report.status = status as ReportStatus;
-    await report.save();
 
-    // Reward / Penalty only if status changed
+    // Reward / Penalty once per report lifecycle (never double-awarded on reopen/re-resolve)
     if (previousStatus !== report.status) {
-      // ===============================
-      // Report Resolved
-      // ===============================
       if (report.status === 'resolved') {
-        await User.findByIdAndUpdate(report.reportedBy, {
-          $inc: {
-            reputationPoints: 20,
-            trustScore: 5,
-            resolvedReports: 1,
-          },
-        });
-
-        await updateUserBadges(report.reportedBy.toString());
+        if (!report.resolvedRewardAwarded) {
+          report.resolvedRewardAwarded = true;
+          await report.save();
+          await updateUserScoreMetrics(reporterId, {
+            reputationDelta: 20,
+            trustDelta: 5,
+            resolvedReportsDelta: 1,
+          });
+          await updateUserBadges(reporterId);
+        } else {
+          await report.save();
+        }
 
         await Notification.create({
           user: report.reportedBy,
           title: 'Report Resolved',
           message: 'Great news! Your report has been marked as resolved.',
           type: 'report',
-        });
-      }
-
-      // ===============================
-      // Report Rejected
-      // ===============================
-      if (report.status === 'rejected') {
-        await User.findByIdAndUpdate(report.reportedBy, {
-          $inc: {
-            reputationPoints: -10,
-            trustScore: -3,
+          metadata: {
+            reportId: report._id.toString(),
+            status: 'resolved',
           },
         });
+      } else if (report.status === 'rejected') {
+        if (!report.rejectionPenaltyApplied) {
+          report.rejectionPenaltyApplied = true;
+          await report.save();
+          await updateUserScoreMetrics(reporterId, {
+            reputationDelta: -10,
+            trustDelta: -3,
+          });
+        } else {
+          await report.save();
+        }
 
         await Notification.create({
           user: report.reportedBy,
           title: 'Report Rejected',
           message: 'Your report was reviewed but could not be approved.',
           type: 'report',
+          metadata: {
+            reportId: report._id.toString(),
+            status: 'rejected',
+          },
         });
+      } else {
+        await report.save();
+        if (report.status === 'in-progress') {
+          await Notification.create({
+            user: report.reportedBy,
+            title: 'Report In Progress',
+            message: 'A moderator has moved your report into active review.',
+            type: 'report',
+            metadata: {
+              reportId: report._id.toString(),
+              status: 'in-progress',
+            },
+          });
+        }
       }
+    } else {
+      await report.save();
     }
 
     const populatedReport = await report.populate(

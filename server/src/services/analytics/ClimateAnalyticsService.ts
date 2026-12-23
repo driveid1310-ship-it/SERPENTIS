@@ -2,11 +2,13 @@ import EnvironmentalMetricHistory from '../../models/EnvironmentalMetricHistory.
 import EnvironmentalReading from '../../models/EnvironmentalReading.js';
 import Report from '../../models/Report.js';
 import type { LocationContext } from '../data-providers/types.js';
+import { buildCityReportFilter } from '../../utils/locationFilter.js';
 
 export class ClimateAnalyticsService {
   async getCityAnalytics(location: LocationContext, days = 14) {
     const clampedDays = Math.min(Math.max(days, 1), 90);
     const since = new Date(Date.now() - clampedDays * 24 * 60 * 60 * 1000);
+    const cityFilter = buildCityReportFilter(location);
 
     const [historyRows, reportStatsAgg, categoryAgg, resolutionAgg, noiseReadings, hotspotAgg] =
       await Promise.all([
@@ -18,14 +20,7 @@ export class ClimateAnalyticsService {
           .lean(),
 
         Report.aggregate([
-          {
-            $match: {
-              $or: [
-                { 'locationMeta.city': location.city },
-                { 'locationMeta.city': { $exists: false } },
-              ],
-            },
-          },
+          { $match: cityFilter },
           {
             $group: {
               _id: '$status',
@@ -35,6 +30,7 @@ export class ClimateAnalyticsService {
         ]),
 
         Report.aggregate([
+          { $match: cityFilter },
           {
             $group: {
               _id: '$category',
@@ -48,7 +44,7 @@ export class ClimateAnalyticsService {
         ]),
 
         Report.aggregate([
-          { $match: { status: 'resolved' } },
+          { $match: { ...cityFilter, status: 'resolved' } },
           {
             $project: {
               resolutionHours: {
@@ -77,6 +73,7 @@ export class ClimateAnalyticsService {
         Report.aggregate([
           {
             $match: {
+              ...cityFilter,
               category: {
                 $in: [
                   'garbage',

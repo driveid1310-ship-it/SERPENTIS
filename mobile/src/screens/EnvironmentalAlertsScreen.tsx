@@ -11,10 +11,12 @@ import ChoiceChip from '../components/Button/ChoiceChip';
 import { ButtonGroup } from '../components/Button/ButtonGroup';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
+import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
+import { getApiErrorMessage } from '../config/axios';
 import { getAlertHistoryRequest, getAlertsRequest } from '../api/environment';
 import type { EnvironmentalAlertItem } from '../types/environment';
 
@@ -27,6 +29,19 @@ const SEVERITY_COLOR: Record<string, string> = {
   advisory: '#38BDF8',
 };
 
+interface AlertTelemetryMeta {
+  weatherStatus?: 'live' | 'cached' | 'mock_fallback' | 'unavailable';
+  weatherReason?: string;
+  weatherProvider?: string | null;
+  weatherDataType?: string;
+  weatherIsStale?: boolean;
+  airQualityProvider?: string;
+  airQualityDataType?: string;
+  airQualityIsOfficial?: boolean;
+  airQualityIsMockFallback?: boolean;
+  airQualityIsStale?: boolean;
+}
+
 export default function EnvironmentalAlertsScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -36,26 +51,56 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
   const [activeAlerts, setActiveAlerts] = useState<EnvironmentalAlertItem[]>([]);
   const [historyAlerts, setHistoryAlerts] = useState<EnvironmentalAlertItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [telemetryMeta, setTelemetryMeta] = useState<AlertTelemetryMeta | null>(null);
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [activeRes, histRes] = await Promise.all([
         getAlertsRequest({ slug: selectedCity.slug }),
         getAlertHistoryRequest({ slug: selectedCity.slug, limit: 30 }),
       ]);
-      if (activeRes.success && 'data' in activeRes) {
+      const activeOk = activeRes.success && 'data' in activeRes;
+      const histOk = histRes.success && 'data' in histRes;
+
+      if (!activeOk && !histOk) {
+        setError('Unable to load environmental alerts right now.');
+        return;
+      }
+
+      if (activeOk) {
         setActiveAlerts(activeRes.data.activeAlerts);
+        setTelemetryMeta({
+          weatherStatus: activeRes.data.weatherStatus?.status,
+          weatherReason: activeRes.data.weatherStatus?.reason,
+          weatherProvider: activeRes.data.weatherProvider,
+          weatherDataType: activeRes.data.weatherDataType,
+          weatherIsStale: activeRes.data.weatherIsStale,
+          airQualityProvider: activeRes.data.airQualityProvider,
+          airQualityDataType: activeRes.data.airQualityDataType,
+          airQualityIsOfficial: activeRes.data.airQualityIsOfficial,
+          airQualityIsMockFallback: activeRes.data.airQualityIsMockFallback,
+          airQualityIsStale: activeRes.data.airQualityIsStale,
+        });
+      } else if (tab === 'active') {
+        setError(activeRes.message || 'Unable to verify active alerts.');
       }
-      if (histRes.success && 'data' in histRes) {
+
+      if (histOk) {
         setHistoryAlerts(histRes.data.alerts);
+      } else if (tab === 'history') {
+        setError(histRes.message || 'Unable to load alert history.');
       }
-    } catch {
-      // handled in UI
+    } catch (err) {
+      setError(
+        getApiErrorMessage(err, 'Unable to load environmental alerts right now.'),
+      );
     } finally {
       setLoading(false);
     }
-  }, [selectedCity.slug]);
+  }, [selectedCity.slug, tab]);
 
   useEffect(() => {
     loadAlerts();
@@ -98,8 +143,59 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
           />
         </ButtonGroup>
 
+        {telemetryMeta ? (
+          <AppCard variant="tinted" style={styles.telemetryCard}>
+            <View style={styles.telemetryBadgeRow}>
+              <StatusBadge
+                label={
+                  telemetryMeta.weatherStatus === 'unavailable'
+                    ? 'Weather Unavailable'
+                    : telemetryMeta.weatherIsStale || telemetryMeta.weatherStatus === 'cached'
+                      ? 'Weather Cached/Stale'
+                      : telemetryMeta.weatherStatus === 'mock_fallback'
+                        ? 'Weather Fallback'
+                        : 'Weather Live'
+                }
+                tone={
+                  telemetryMeta.weatherStatus === 'unavailable' ||
+                  telemetryMeta.weatherStatus === 'mock_fallback'
+                    ? 'danger'
+                    : telemetryMeta.weatherIsStale || telemetryMeta.weatherStatus === 'cached'
+                      ? 'warning'
+                      : 'success'
+                }
+              />
+              <StatusBadge
+                label={
+                  telemetryMeta.airQualityIsMockFallback
+                    ? 'AQI Unavailable/Fallback'
+                    : telemetryMeta.airQualityIsOfficial
+                      ? 'AQI Official Station'
+                      : 'AQI Modeled'
+                }
+                tone={
+                  telemetryMeta.airQualityIsMockFallback
+                    ? 'danger'
+                    : telemetryMeta.airQualityIsOfficial
+                      ? 'success'
+                      : 'info'
+                }
+              />
+            </View>
+            {telemetryMeta.weatherReason ? (
+              <Text style={styles.telemetryNote}>{telemetryMeta.weatherReason}</Text>
+            ) : null}
+          </AppCard>
+        ) : null}
+
         {loading ? (
           <SkeletonList count={3} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load alerts"
+            message={error}
+            onRetry={loadAlerts}
+          />
         ) : list.length === 0 ? (
           <EmptyState
             icon="shield-check"
@@ -174,6 +270,20 @@ const createStyles = (theme: ThemeTokens) =>
     card: {
       marginBottom: theme.spacing.md,
       padding: theme.spacing.md,
+    },
+    telemetryCard: {
+      marginBottom: theme.spacing.md,
+      padding: theme.spacing.sm,
+    },
+    telemetryBadgeRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    telemetryNote: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+      marginTop: 6,
     },
     alertBorder: {
       borderLeftWidth: 4,

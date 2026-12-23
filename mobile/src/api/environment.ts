@@ -106,6 +106,20 @@ export async function getAlertsRequest(params: {
     location: EnvironmentalLocationContext;
     activeAlerts: EnvironmentalAlertItem[];
     count: number;
+    weatherAvailable?: boolean;
+    weatherStatus?: {
+      available: boolean;
+      status: 'live' | 'cached' | 'mock_fallback' | 'unavailable';
+      reason?: string;
+    };
+    weatherProvider?: string | null;
+    weatherDataType?: string;
+    weatherIsStale?: boolean;
+    airQualityProvider?: string;
+    airQualityDataType?: string;
+    airQualityIsOfficial?: boolean;
+    airQualityIsMockFallback?: boolean;
+    airQualityIsStale?: boolean;
     retrievedAt: string;
   }>
 > {

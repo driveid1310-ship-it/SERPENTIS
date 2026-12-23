@@ -99,6 +99,9 @@ export interface IReport extends Document {
 
   isDuplicate: boolean;
 
+  resolvedRewardAwarded?: boolean | undefined;
+  rejectionPenaltyApplied?: boolean | undefined;
+
   // Moderator Verification
   verified: boolean;
   verifiedBy: Types.ObjectId | null;
@@ -237,6 +240,16 @@ const reportSchema = new Schema<IReport>(
     },
 
     isDuplicate: {
+      type: Boolean,
+      default: false,
+    },
+
+    resolvedRewardAwarded: {
+      type: Boolean,
+      default: false,
+    },
+
+    rejectionPenaltyApplied: {
       type: Boolean,
       default: false,
     },

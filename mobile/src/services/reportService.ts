@@ -12,6 +12,10 @@ import {
   getReportByIdRequest,
   getCommentsRequest,
   createCommentRequest,
+  updateReportRequest,
+  deleteReportRequest,
+  updateReportStatusModeratorRequest,
+  updateReportPriorityModeratorRequest,
 } from '../api/reports';
 import type { CreateReportPayload, Report } from '../types/report';
 import type { Comment } from '../types/comment';
@@ -366,24 +370,56 @@ export async function postComment(
   }
 }
 export async function updateReportCreator(reportId: string, payload: Partial<Report>): Promise<Report> {
-  const { updateReportRequest } = await import('../api/reports');
-  const res = await updateReportRequest(reportId, payload);
-  if (res.success && 'data' in res) return res.data.report;
-  throw new Error(res.message);
+  try {
+    const res = await updateReportRequest(reportId, payload);
+    if (res.success && 'data' in res) return res.data.report;
+    throw new ReportServiceError(res.message);
+  } catch (error) {
+    if (error instanceof ReportServiceError) throw error;
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to update report.'),
+    );
+  }
+}
+
+export async function deleteReport(reportId: string): Promise<void> {
+  try {
+    const res = await deleteReportRequest(reportId);
+    if (!res.success) {
+      throw new ReportServiceError(res.message);
+    }
+  } catch (error) {
+    if (error instanceof ReportServiceError) throw error;
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to delete report.'),
+    );
+  }
 }
 
 export async function updateReportStatusMod(reportId: string, status: import('../types/report').ReportStatus): Promise<Report> {
-  const { updateReportStatusModeratorRequest } = await import('../api/reports');
-  const res = await updateReportStatusModeratorRequest(reportId, status);
-  if (res.success && 'data' in res) return res.data.report;
-  throw new Error(res.message);
+  try {
+    const res = await updateReportStatusModeratorRequest(reportId, status);
+    if (res.success && 'data' in res) return res.data.report;
+    throw new ReportServiceError(res.message);
+  } catch (error) {
+    if (error instanceof ReportServiceError) throw error;
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to update report status.'),
+    );
+  }
 }
 
 export async function updateReportPriorityMod(reportId: string, priority: import('../types/report').ReportSeverity): Promise<Report> {
-  const { updateReportPriorityModeratorRequest } = await import('../api/reports');
-  const res = await updateReportPriorityModeratorRequest(reportId, priority);
-  if (res.success && 'data' in res) return res.data.report;
-  throw new Error(res.message);
+  try {
+    const res = await updateReportPriorityModeratorRequest(reportId, priority);
+    if (res.success && 'data' in res) return res.data.report;
+    throw new ReportServiceError(res.message);
+  } catch (error) {
+    if (error instanceof ReportServiceError) throw error;
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to update report priority.'),
+    );
+  }
 }
 
 export async function toggleObservation(reportId: string): Promise<number> {

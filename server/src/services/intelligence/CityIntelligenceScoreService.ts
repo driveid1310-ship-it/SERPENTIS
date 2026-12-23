@@ -1,5 +1,6 @@
 import PublicService from '../../models/PublicService.js';
 import Report from '../../models/Report.js';
+import { buildCityReportFilter } from '../../utils/locationFilter.js';
 import type {
   AirQualityDataResult,
   LocationContext,
@@ -143,10 +144,12 @@ export class CityIntelligenceScoreService {
     let publicServicesCount = 0;
 
     try {
+      const cityFilter = buildCityReportFilter(location);
       const [tot, resCount, envOpen, svcCount] = await Promise.all([
-        Report.countDocuments(),
-        Report.countDocuments({ status: 'resolved' }),
+        Report.countDocuments(cityFilter),
+        Report.countDocuments({ ...cityFilter, status: 'resolved' }),
         Report.countDocuments({
+          ...cityFilter,
           status: { $ne: 'resolved' },
           category: {
             $in: [

@@ -156,3 +156,12 @@ export async function updateOfficialFilingRequest(
   );
   return response.data;
 }
+
+export async function deleteReportRequest(
+  reportId: string,
+): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.delete<ApiResponse<undefined>>(
+    `/reports/${reportId}`,
+  );
+  return response.data;
+}
