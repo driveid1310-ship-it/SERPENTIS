@@ -51,6 +51,8 @@ export function describeWmoWeatherCode(code: number | null | undefined): string 
 export type WeatherProviderErrorCategory =
   | 'timeout'
   | 'rate_limited'
+  | 'auth'
+  | 'quota_exceeded'
   | 'upstream_http'
   | 'invalid_response'
   | 'network';

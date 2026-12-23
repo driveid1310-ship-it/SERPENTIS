@@ -69,6 +69,71 @@ export function getMissingOrInvalidSmtpVariables(): string[] {
   return invalid;
 }
 
+const VALID_WEATHER_PRIMARY_PROVIDERS = new Set(['auto', 'weatherapi', 'openmeteo']);
+
+export function getWeatherPrimaryProviderPreference(): 'auto' | 'weatherapi' | 'openmeteo' {
+  const raw = process.env.WEATHER_PRIMARY_PROVIDER?.trim().toLowerCase();
+  if (raw === 'weatherapi' || raw === 'openmeteo' || raw === 'auto') {
+    return raw;
+  }
+  return 'auto';
+}
+
+export function isWeatherApiConfigured(): boolean {
+  const raw = process.env.WEATHERAPI_KEY?.trim();
+  return Boolean(raw && !isPlaceholderSecret(raw));
+}
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1';
+}
+
+export interface WeatherApiUrlValidationResult {
+  valid: boolean;
+  isHttps: boolean;
+  isLoopbackHttp: boolean;
+  reason?: string | undefined;
+}
+
+export function validateWeatherApiBaseUrl(rawUrl: string): WeatherApiUrlValidationResult {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      isHttps: false,
+      isLoopbackHttp: false,
+      reason: 'WEATHERAPI_BASE_URL is not a valid URL.',
+    };
+  }
+
+  if (parsed.protocol === 'https:') {
+    return { valid: true, isHttps: true, isLoopbackHttp: false };
+  }
+
+  if (parsed.protocol === 'http:') {
+    if (isLoopbackHostname(parsed.hostname)) {
+      return { valid: true, isHttps: false, isLoopbackHttp: true };
+    }
+    return {
+      valid: false,
+      isHttps: false,
+      isLoopbackHttp: false,
+      reason: 'WEATHERAPI_BASE_URL must use https:// for non-localhost hosts to protect API keys.',
+    };
+  }
+
+  return {
+    valid: false,
+    isHttps: false,
+    isLoopbackHttp: false,
+    reason: 'WEATHERAPI_BASE_URL must use https:// (or http:// on localhost for local testing).',
+  };
+}
+
 export function validateServerEnvironment(): EnvValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -116,6 +181,39 @@ export function validateServerEnvironment(): EnvValidationResult {
     warnings.push(
       'ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true is set in production; failed upstream feeds may serve synthetic fallback markers.',
     );
+  }
+
+  const rawWeatherPrimary = process.env.WEATHER_PRIMARY_PROVIDER?.trim().toLowerCase();
+  if (rawWeatherPrimary && !VALID_WEATHER_PRIMARY_PROVIDERS.has(rawWeatherPrimary)) {
+    warnings.push(
+      `WEATHER_PRIMARY_PROVIDER="${rawWeatherPrimary}" is invalid (expected auto, weatherapi, or openmeteo); defaulting to auto.`,
+    );
+  } else if (rawWeatherPrimary === 'weatherapi' && !isWeatherApiConfigured()) {
+    warnings.push(
+      'WEATHER_PRIMARY_PROVIDER="weatherapi" is configured without a valid WEATHERAPI_KEY; falling back to Open-Meteo until configured.',
+    );
+  }
+
+  const rawWeatherApiKey = process.env.WEATHERAPI_KEY?.trim();
+  if (rawWeatherApiKey && isPlaceholderSecret(rawWeatherApiKey)) {
+    warnings.push('WEATHERAPI_KEY appears to be a placeholder; WeatherAPI provider remains disabled.');
+  }
+
+  const rawWeatherApiBase = process.env.WEATHERAPI_BASE_URL?.trim();
+  if (rawWeatherApiBase) {
+    const baseCheck = validateWeatherApiBaseUrl(rawWeatherApiBase);
+    if (!baseCheck.valid) {
+      const reason = baseCheck.reason ?? 'WEATHERAPI_BASE_URL is invalid.';
+      if (isProd) {
+        errors.push(reason);
+      } else {
+        warnings.push(reason);
+      }
+    } else if (baseCheck.isLoopbackHttp && isProd) {
+      warnings.push(
+        'WEATHERAPI_BASE_URL uses non-HTTPS http://localhost while NODE_ENV=production; use https:// for production endpoints.',
+      );
+    }
   }
 
   if (isProd) {

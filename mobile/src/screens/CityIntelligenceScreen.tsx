@@ -11,6 +11,7 @@ import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import ErrorState from '../components/Feedback/ErrorState';
 import { StatusBadge } from '../components/Status/StatusIndicator';
+import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
@@ -168,6 +169,12 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
                     {smartCity.solarPotential.currentSolarRadiationWm2 ?? 'N/A'} W/m²
                   </Text>
                   <Text style={styles.mutedText}>{smartCity.solarPotential.note}</Text>
+                  {smartCity.solarPotential.available ? (
+                    <WeatherAttributionLink
+                      provider={smartCity.solarPotential.provider}
+                      containerStyle={styles.solarAttributionRow}
+                    />
+                  ) : null}
                 </AppCard>
 
                 <AppCard style={styles.card}>
@@ -386,6 +393,10 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.textTertiary,
       marginTop: 10,
       lineHeight: 16,
+    },
+    solarAttributionRow: {
+      justifyContent: 'flex-start',
+      marginTop: 6,
     },
     helplineGrid: {
       flexDirection: 'row',

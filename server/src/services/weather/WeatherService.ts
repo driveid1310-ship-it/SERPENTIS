@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import WeatherObservation from '../../models/WeatherObservation.js';
 import EnvironmentalMetricHistory from '../../models/EnvironmentalMetricHistory.js';
@@ -7,11 +8,14 @@ import type {
   WeatherDataResult,
   WeatherProvider,
 } from '../data-providers/types.js';
+import { getWeatherPrimaryProviderPreference } from '../../config/envValidation.js';
 import {
   OpenMeteoWeatherProvider,
   WeatherProviderError,
+  type WeatherProviderErrorCategory,
 } from '../data-providers/OpenMeteoWeatherProvider.js';
 import { ImdWeatherProvider } from '../data-providers/ImdWeatherProvider.js';
+import { WeatherApiWeatherProvider } from '../data-providers/WeatherApiWeatherProvider.js';
 import {
   EnvironmentalCacheService,
   environmentalCache,
@@ -21,11 +25,35 @@ import { celsiusToFahrenheit, kmhToMs } from '../environmental/EnvironmentalVali
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const WEATHER_STALE_FALLBACK_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
 const MAX_STALE_ENTRIES = 500;
+const DEFAULT_AUTH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours (auto-cleared on config change)
+const DEFAULT_QUOTA_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_RATE_LIMIT_BASE_COOLDOWN_MS = 60 * 1000; // 1 minute base backoff
+const DEFAULT_RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes max backoff
 
 export interface WeatherStatusSummary {
   available: boolean;
   status: 'live' | 'cached' | 'mock_fallback' | 'unavailable';
   reason?: string | undefined;
+}
+
+export interface ProviderHealthStatus {
+  configured: boolean;
+  degraded: boolean;
+  category?: WeatherProviderErrorCategory | 'unknown' | undefined;
+  reason?: string | undefined;
+  cooldownUntil?: string | undefined;
+}
+
+export interface WeatherProviderStatus {
+  imdConfigured: boolean;
+  weatherApiConfigured: boolean;
+  openMeteoAvailable: boolean;
+  primaryProvider: string;
+  providers: {
+    imd: ProviderHealthStatus;
+    weatherApi: ProviderHealthStatus;
+    openMeteo: ProviderHealthStatus;
+  };
 }
 
 export interface WeatherResponseWithUnits extends WeatherDataResult {
@@ -41,10 +69,7 @@ export interface WeatherResponseWithUnits extends WeatherDataResult {
     temperatureUnitLabel: '°C' | '°F';
     windSpeedUnitLabel: 'km/h' | 'm/s';
   };
-  providerStatus: {
-    imdConfigured: boolean;
-    openMeteoAvailable: boolean;
-  };
+  providerStatus: WeatherProviderStatus;
 }
 
 export interface UnavailableWeatherPayload {
@@ -97,10 +122,7 @@ export interface UnavailableWeatherPayload {
   };
   hourly24h: [];
   daily7d: [];
-  providerStatus: {
-    imdConfigured: boolean;
-    openMeteoAvailable: boolean;
-  };
+  providerStatus: WeatherProviderStatus;
 }
 
 export class WeatherUnavailableError extends AppError {
@@ -111,7 +133,7 @@ export class WeatherUnavailableError extends AppError {
     location: LocationContext,
     reason: string,
     category: string,
-    providerStatus: { imdConfigured: boolean; openMeteoAvailable: boolean },
+    providerStatus: WeatherProviderStatus,
   ) {
     super(
       `Weather data is temporarily unavailable for ${location.name}. Please retry shortly.`,
@@ -137,9 +159,26 @@ export class WeatherUnavailableError extends AppError {
 
 export interface WeatherServiceOptions {
   openMeteo?: WeatherProvider | undefined;
+  weatherApi?: WeatherProvider | undefined;
   imd?: WeatherProvider | undefined;
   cache?: EnvironmentalCacheService | undefined;
   staleMaxAgeMs?: number | undefined;
+  authCooldownMs?: number | undefined;
+  quotaCooldownMs?: number | undefined;
+  rateLimitBaseCooldownMs?: number | undefined;
+  maxRateLimitCooldownMs?: number | undefined;
+  nowFn?: (() => number) | undefined;
+}
+
+type TrackedProviderKey = 'imd' | 'weatherApi' | 'openMeteo';
+
+interface ProviderFailureRecord {
+  category: WeatherProviderErrorCategory | 'unknown';
+  reason: string;
+  cooldownUntilMs: number;
+  consecutiveFailures: number;
+  configFingerprint?: string | undefined;
+  lastError: unknown;
 }
 
 interface StaleWeatherEntry {
@@ -164,29 +203,173 @@ function isValidPersistedWeatherPayload(raw: unknown): raw is WeatherDataResult 
 
 export class WeatherService {
   private readonly openMeteo: WeatherProvider;
+  private readonly weatherApi: WeatherProvider;
   private readonly imd: WeatherProvider;
   private readonly cache: EnvironmentalCacheService;
   private readonly staleMaxAgeMs: number;
+  private readonly authCooldownMs: number;
+  private readonly quotaCooldownMs: number;
+  private readonly rateLimitBaseCooldownMs: number;
+  private readonly maxRateLimitCooldownMs: number;
+  private readonly nowFn: () => number;
   private readonly staleStore = new Map<string, StaleWeatherEntry>();
   private readonly inflightLive = new Map<string, Promise<WeatherDataResult>>();
+  private readonly providerFailures = new Map<TrackedProviderKey, ProviderFailureRecord>();
 
   constructor(options?: WeatherServiceOptions) {
     this.openMeteo = options?.openMeteo ?? new OpenMeteoWeatherProvider();
+    this.weatherApi = options?.weatherApi ?? new WeatherApiWeatherProvider();
     this.imd = options?.imd ?? new ImdWeatherProvider();
     this.cache = options?.cache ?? environmentalCache;
     this.staleMaxAgeMs = options?.staleMaxAgeMs ?? WEATHER_STALE_FALLBACK_MAX_AGE_MS;
+    this.authCooldownMs = options?.authCooldownMs ?? DEFAULT_AUTH_COOLDOWN_MS;
+    this.quotaCooldownMs = options?.quotaCooldownMs ?? DEFAULT_QUOTA_COOLDOWN_MS;
+    this.rateLimitBaseCooldownMs =
+      options?.rateLimitBaseCooldownMs ?? DEFAULT_RATE_LIMIT_BASE_COOLDOWN_MS;
+    this.maxRateLimitCooldownMs =
+      options?.maxRateLimitCooldownMs ?? DEFAULT_RATE_LIMIT_MAX_COOLDOWN_MS;
+    this.nowFn = options?.nowFn ?? (() => Date.now());
   }
 
-  getProviderStatus() {
+  private getProvider(key: TrackedProviderKey): WeatherProvider {
+    if (key === 'imd') return this.imd;
+    if (key === 'weatherApi') return this.weatherApi;
+    return this.openMeteo;
+  }
+
+  private getProviderConfigFingerprint(key: TrackedProviderKey): string {
+    if (key === 'weatherApi') {
+      return createHash('sha256')
+        .update(
+          `${process.env.WEATHERAPI_KEY?.trim() ?? ''}\0${process.env.WEATHERAPI_BASE_URL?.trim() ?? ''}`,
+        )
+        .digest('hex')
+        .slice(0, 12);
+    }
+    if (key === 'imd') {
+      return createHash('sha256')
+        .update(
+          `${process.env.IMD_API_KEY?.trim() ?? ''}\0${process.env.IMD_JWT_TOKEN?.trim() ?? ''}`,
+        )
+        .digest('hex')
+        .slice(0, 12);
+    }
+    return createHash('sha256')
+      .update(process.env.OPEN_METEO_BASE_URL?.trim() ?? '')
+      .digest('hex')
+      .slice(0, 12);
+  }
+
+  private getActiveCooldown(key: TrackedProviderKey): ProviderFailureRecord | null {
+    const record = this.providerFailures.get(key);
+    if (!record) return null;
+
+    const currentFingerprint = this.getProviderConfigFingerprint(key);
+    if (record.configFingerprint !== currentFingerprint) {
+      this.providerFailures.delete(key);
+      return null;
+    }
+
+    if (record.cooldownUntilMs > 0 && this.nowFn() < record.cooldownUntilMs) {
+      return record;
+    }
+
+    return null;
+  }
+
+  private clearProviderFailure(key: TrackedProviderKey): void {
+    this.providerFailures.delete(key);
+  }
+
+  private recordProviderFailure(key: TrackedProviderKey, err: unknown): void {
+    const category: WeatherProviderErrorCategory | 'unknown' =
+      err instanceof WeatherProviderError ? err.category : 'unknown';
+    const reason = sanitizeErrorMessage(err);
+    const fingerprint = this.getProviderConfigFingerprint(key);
+    const prev = this.providerFailures.get(key);
+    const sameConfig = prev?.configFingerprint === fingerprint;
+    const consecutiveFailures = sameConfig ? prev.consecutiveFailures + 1 : 1;
+    const now = this.nowFn();
+
+    let cooldownUntilMs = 0;
+    if (category === 'auth') {
+      cooldownUntilMs = now + this.authCooldownMs;
+    } else if (category === 'quota_exceeded') {
+      cooldownUntilMs = now + this.quotaCooldownMs;
+    } else if (category === 'rate_limited') {
+      const delayMs = Math.min(
+        this.maxRateLimitCooldownMs,
+        this.rateLimitBaseCooldownMs * Math.pow(2, consecutiveFailures - 1),
+      );
+      cooldownUntilMs = now + delayMs;
+    }
+
+    this.providerFailures.set(key, {
+      category,
+      reason,
+      cooldownUntilMs,
+      consecutiveFailures,
+      configFingerprint: fingerprint,
+      lastError: err,
+    });
+  }
+
+  private buildSingleProviderHealth(key: TrackedProviderKey): ProviderHealthStatus {
+    const configured = this.getProvider(key).isConfigured();
+    const activeCooldown = this.getActiveCooldown(key);
+    if (!activeCooldown) {
+      return {
+        configured,
+        degraded: false,
+      };
+    }
+    return {
+      configured,
+      degraded: true,
+      category: activeCooldown.category,
+      reason: activeCooldown.reason,
+      cooldownUntil: new Date(activeCooldown.cooldownUntilMs).toISOString(),
+    };
+  }
+
+  private resolvePrimaryProviderName(): string {
+    if (this.imd.isConfigured() && !this.getActiveCooldown('imd')) {
+      return this.imd.name;
+    }
+    const pref = getWeatherPrimaryProviderPreference();
+    if (pref === 'openmeteo') {
+      if (!this.getActiveCooldown('openMeteo')) {
+        return this.openMeteo.name;
+      }
+      if (this.weatherApi.isConfigured() && !this.getActiveCooldown('weatherApi')) {
+        return this.weatherApi.name;
+      }
+      return this.openMeteo.name;
+    }
+    if (this.weatherApi.isConfigured() && !this.getActiveCooldown('weatherApi')) {
+      return this.weatherApi.name;
+    }
+    return this.openMeteo.name;
+  }
+
+  getProviderStatus(): WeatherProviderStatus {
     return {
       imdConfigured: this.imd.isConfigured(),
+      weatherApiConfigured: this.weatherApi.isConfigured(),
       openMeteoAvailable: this.openMeteo.isConfigured(),
+      primaryProvider: this.resolvePrimaryProviderName(),
+      providers: {
+        imd: this.buildSingleProviderHealth('imd'),
+        weatherApi: this.buildSingleProviderHealth('weatherApi'),
+        openMeteo: this.buildSingleProviderHealth('openMeteo'),
+      },
     };
   }
 
   clearCachesForTests(): void {
     this.staleStore.clear();
     this.inflightLive.clear();
+    this.providerFailures.clear();
     this.cache.invalidate('weather:');
   }
 
@@ -416,17 +599,51 @@ export class WeatherService {
   private async fetchLiveFromProviders(
     location: LocationContext,
   ): Promise<WeatherDataResult> {
+    const orderedKeys: TrackedProviderKey[] = [];
     if (this.imd.isConfigured()) {
+      orderedKeys.push('imd');
+    }
+
+    const pref = getWeatherPrimaryProviderPreference();
+    if (pref === 'openmeteo') {
+      orderedKeys.push('openMeteo');
+      if (this.weatherApi.isConfigured()) {
+        orderedKeys.push('weatherApi');
+      }
+    } else {
+      if (this.weatherApi.isConfigured()) {
+        orderedKeys.push('weatherApi');
+      }
+      orderedKeys.push('openMeteo');
+    }
+
+    let lastErr: unknown;
+    for (let i = 0; i < orderedKeys.length; i++) {
+      const key = orderedKeys[i]!;
+      const provider = this.getProvider(key);
+      const cooldown = this.getActiveCooldown(key);
+      if (cooldown) {
+        lastErr = cooldown.lastError;
+        continue;
+      }
+
       try {
-        return await this.imd.fetchWeather(location);
+        const result = await provider.fetchWeather(location);
+        this.clearProviderFailure(key);
+        return result;
       } catch (err) {
-        console.warn(
-          `[WeatherService] IMD provider failed for ${location.slug}, falling back to Open-Meteo: ${sanitizeErrorMessage(err)}`,
-        );
+        this.recordProviderFailure(key, err);
+        lastErr = err;
+        const nextKey = orderedKeys.slice(i + 1).find((k) => !this.getActiveCooldown(k));
+        if (nextKey) {
+          console.warn(
+            `[WeatherService] ${provider.name} failed for ${location.slug}, falling back to ${this.getProvider(nextKey).name}: ${sanitizeErrorMessage(err)}`,
+          );
+        }
       }
     }
 
-    return this.openMeteo.fetchWeather(location);
+    throw lastErr;
   }
 
   private async handleLiveFailure(

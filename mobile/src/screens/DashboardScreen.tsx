@@ -10,6 +10,7 @@ import IconButton from '../components/Button/IconButton';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import { ButtonGroup } from '../components/Button/ButtonGroup';
 import { SectionHeader } from '../components/Status/StatusIndicator';
+import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import ErrorState from '../components/Feedback/ErrorState';
 import { useTheme } from '../context/ThemeContext';
@@ -214,6 +215,12 @@ export default function DashboardScreen({ navigation }: Props) {
                   </AppCard>
                 </View>
 
+                <WeatherAttributionLink
+                  provider={overview.weather.provider}
+                  attribution={overview.weather.attribution}
+                  containerStyle={styles.weatherAttributionRow}
+                />
+
                 <ButtonGroup style={styles.quickNavRow}>
                   <ChoiceChip
                     label="Analytics"
@@ -358,6 +365,11 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: 11,
       color: theme.colors.textSecondary,
       marginTop: 4,
+    },
+    weatherAttributionRow: {
+      justifyContent: 'flex-start',
+      marginTop: 2,
+      marginBottom: theme.spacing.sm,
     },
     quickNavRow: {
       marginTop: theme.spacing.xs,

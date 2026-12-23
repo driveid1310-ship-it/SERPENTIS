@@ -35,6 +35,8 @@ export interface EnvironmentalPinSelection {
   badge: string;
   color: string;
   coordinates: [number, number];
+  provider?: string | undefined;
+  attribution?: string | undefined;
 }
 
 interface SerpentisMapProps {
@@ -406,6 +408,8 @@ export default function SerpentisMap({
                 badge: `${weatherPin.dataType.toUpperCase()} WEATHER`,
                 color: theme.colors.primary,
                 coordinates: weatherPin.coordinates,
+                provider: weatherPin.provider,
+                attribution: weatherPin.attribution,
               })
             }
           >

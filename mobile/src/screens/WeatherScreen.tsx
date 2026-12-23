@@ -12,6 +12,7 @@ import MiniBarChart from '../components/Charts/MiniBarChart';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import ErrorState from '../components/Feedback/ErrorState';
 import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
+import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
@@ -34,12 +35,62 @@ function formatTimeShort(iso: string | null | undefined): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function resolveWeatherIcon(condition: string): AppIconName {
+export function resolveWeatherIcon(
+  condition: string,
+  weatherCode?: number | null,
+): AppIconName {
   const lower = condition.toLowerCase();
+
+  if (typeof weatherCode === 'number' && Number.isFinite(weatherCode)) {
+    if (weatherCode === 95 || weatherCode === 96 || weatherCode === 99) {
+      return 'cloud-lightning';
+    }
+    if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
+      return 'cloud-rain';
+    }
+    if (weatherCode === 45 || weatherCode === 48) {
+      return 'cloud-fog';
+    }
+    if (
+      weatherCode === 2 ||
+      weatherCode === 3 ||
+      (weatherCode >= 71 && weatherCode <= 77) ||
+      weatherCode === 85 ||
+      weatherCode === 86
+    ) {
+      return 'cloud';
+    }
+  }
+
+  if (
+    lower.includes('thunder') ||
+    lower.includes('lightning') ||
+    lower.includes('storm')
+  ) {
+    return 'cloud-lightning';
+  }
   if (lower.includes('rain') || lower.includes('drizzle') || lower.includes('shower')) {
     return 'cloud-rain';
   }
-  if (lower.includes('cloud') || lower.includes('overcast') || lower.includes('fog')) {
+  if (
+    lower.includes('fog') ||
+    lower.includes('haze') ||
+    lower.includes('smog') ||
+    lower.includes('smoke') ||
+    lower.includes('mist') ||
+    lower.includes('dust') ||
+    lower.includes('sand')
+  ) {
+    return 'cloud-fog';
+  }
+  if (
+    lower.includes('cloud') ||
+    lower.includes('overcast') ||
+    lower.includes('snow') ||
+    lower.includes('sleet') ||
+    lower.includes('ice') ||
+    lower.includes('blizzard')
+  ) {
     return 'cloud';
   }
   return 'sun';
@@ -180,7 +231,10 @@ export default function WeatherScreen({ navigation }: Props) {
                 </View>
                 <View style={styles.heroIconCircle}>
                   <AppIcon
-                    name={resolveWeatherIcon(weather.current.condition)}
+                    name={resolveWeatherIcon(
+                      weather.current.condition,
+                      weather.current.weatherCode,
+                    )}
                     size="xl"
                     color={theme.colors.info}
                   />
@@ -320,10 +374,19 @@ export default function WeatherScreen({ navigation }: Props) {
               ))}
             </ScrollView>
 
-            <SectionHeader title="7-Day Forecast" style={styles.dailyHeader} />
+            <SectionHeader
+              title={
+                weather.daily7d.length === 0
+                  ? 'Daily Forecast'
+                  : weather.daily7d.length < 7
+                    ? `${weather.daily7d.length}-Day Forecast`
+                    : '7-Day Forecast'
+              }
+              style={styles.dailyHeader}
+            />
             <AppCard style={styles.sectionCard}>
               {weather.daily7d.length === 0 ? (
-                <Text style={styles.mutedText}>7-day forecast unavailable.</Text>
+                <Text style={styles.mutedText}>Daily forecast unavailable.</Text>
               ) : (
                 weather.daily7d.map((d, idx) => (
                   <View
@@ -355,7 +418,12 @@ export default function WeatherScreen({ navigation }: Props) {
               )}
             </AppCard>
 
-            <Text style={styles.attributionText}>{weather.attribution}</Text>
+            <WeatherAttributionLink
+              provider={weather.provider}
+              attribution={weather.attribution}
+              containerStyle={styles.attributionWrap}
+              textStyle={styles.attributionText}
+            />
           </>
         ) : null}
       </View>
@@ -545,11 +613,13 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.text,
       marginTop: 2,
     },
+    attributionWrap: {
+      marginTop: theme.spacing.xs,
+      marginBottom: theme.spacing.lg,
+    },
     attributionText: {
       fontSize: 11,
       color: theme.colors.textTertiary,
       textAlign: 'center',
-      marginTop: theme.spacing.xs,
-      marginBottom: theme.spacing.lg,
     },
   });
