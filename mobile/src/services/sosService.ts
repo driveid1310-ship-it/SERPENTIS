@@ -2,6 +2,7 @@ import axios from 'axios';
 import {
   createSosAlertRequest,
   getAllSosAlertsRequest,
+  resolveSosAlertRequest,
 } from '../api/sos';
 import type { CreateSOSPayload, SOSAlert } from '../types/sos';
 
@@ -71,6 +72,25 @@ export async function createSosAlert(
     }
     throw new SosServiceError(
       extractErrorMessage(error, 'Unable to send the SOS alert. Please try again.'),
+    );
+  }
+}
+
+export async function resolveSosAlert(id: string): Promise<SOSAlert> {
+  try {
+    const response = await resolveSosAlertRequest(id);
+
+    if (!response.success) {
+      throw new SosServiceError(response.message);
+    }
+
+    return response.data.sos;
+  } catch (error) {
+    if (error instanceof SosServiceError) {
+      throw error;
+    }
+    throw new SosServiceError(
+      extractErrorMessage(error, 'Unable to resolve the SOS alert. Please try again.'),
     );
   }
 }

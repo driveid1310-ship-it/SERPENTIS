@@ -14,6 +14,7 @@ import ResultView from '../components/Result/ResultView';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import IconButton from '../components/Button/IconButton';
 import { ButtonGroup, StickyActionBar } from '../components/Button/ButtonGroup';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
@@ -110,12 +111,14 @@ export default function ReportDetailsScreen({
     errorMessage,
     isPostingComment,
     commentError,
+    deletingCommentId,
     isUpdatingReport,
     actionError,
     isUpvoted,
     isObserved,
     retry,
     submitComment,
+    removeComment,
     toggleUpvote,
     toggleObservation,
     changeStatus,
@@ -128,6 +131,7 @@ export default function ReportDetailsScreen({
   const [officialModalVisible, setOfficialModalVisible] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [deleteDialogVisible, setDeleteDialogVisible] = useState(false);
+  const [commentToDelete, setCommentToDelete] = useState<Comment | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editCategory, setEditCategory] = useState<ReportCategory>('other');
@@ -252,22 +256,54 @@ export default function ReportDetailsScreen({
     }
   }, [commentText, submitComment]);
 
+  const handleConfirmDeleteComment = useCallback(async () => {
+    if (!commentToDelete) return;
+    const result = await removeComment(commentToDelete._id);
+    setCommentToDelete(null);
+    if (!result.ok && result.error) {
+      Alert.alert('Unable to Delete Comment', result.error);
+    }
+  }, [commentToDelete, removeComment]);
+
   const renderComment = useCallback(
-    ({ item }: { item: Comment }) => (
-      <AppCard style={styles.commentItem}>
-        <View style={styles.commentHeader}>
-          <Text style={styles.commentAuthor}>
-            {item.user?.fullName ??
-              (item.user?.email ? item.user.email.split('@')[0] : 'Citizen')}
-          </Text>
-          <Text style={styles.commentTime}>
-            {formatRelativeTime(item.createdAt)}
-          </Text>
-        </View>
-        <Text style={styles.commentContent}>{item.content}</Text>
-      </AppCard>
-    ),
-    [styles],
+    ({ item }: { item: Comment }) => {
+      const commentOwnerId =
+        typeof item.user === 'object' && item.user !== null ? item.user._id : null;
+      const canDeleteComment = Boolean(
+        user &&
+          ((commentOwnerId && commentOwnerId === user.id) ||
+            user.role === 'moderator' ||
+            user.role === 'admin'),
+      );
+
+      return (
+        <AppCard style={styles.commentItem}>
+          <View style={styles.commentHeader}>
+            <Text style={styles.commentAuthor}>
+              {item.user?.fullName ??
+                (item.user?.email ? item.user.email.split('@')[0] : 'Citizen')}
+            </Text>
+            <View style={styles.commentHeaderRight}>
+              <Text style={styles.commentTime}>
+                {formatRelativeTime(item.createdAt)}
+              </Text>
+              {canDeleteComment ? (
+                <IconButton
+                  icon="trash-2"
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel="Delete comment"
+                  disabled={deletingCommentId === item._id}
+                  onPress={() => setCommentToDelete(item)}
+                />
+              ) : null}
+            </View>
+          </View>
+          <Text style={styles.commentContent}>{item.content}</Text>
+        </AppCard>
+      );
+    },
+    [deletingCommentId, styles, user],
   );
 
   const renderHeader = useCallback(() => {
@@ -736,6 +772,18 @@ export default function ReportDetailsScreen({
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteDialogVisible(false)}
       />
+
+      <ConfirmDialog
+        visible={Boolean(commentToDelete)}
+        title="Delete Comment?"
+        message="Remove this comment from the discussion?"
+        icon="trash-2"
+        confirmLabel="Delete Comment"
+        destructive
+        loading={Boolean(commentToDelete && deletingCommentId === commentToDelete._id)}
+        onConfirm={handleConfirmDeleteComment}
+        onCancel={() => setCommentToDelete(null)}
+      />
     </Screen>
   );
 }
@@ -866,6 +914,11 @@ const createStyles = (theme: ThemeTokens) =>
       justifyContent: 'space-between',
       alignItems: 'center',
       marginBottom: 4,
+    },
+    commentHeaderRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
     },
     commentAuthor: {
       fontSize: theme.typography.fontSizes.sm,

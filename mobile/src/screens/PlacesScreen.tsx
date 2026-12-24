@@ -6,6 +6,8 @@ import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
+import AppInput from '../components/Input/AppInput';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppIcon from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
@@ -45,6 +47,8 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
   const [selectedCategory, setSelectedCategory] =
     useState<ServiceCategory | null>(null);
   const [useNearbyMode, setUseNearbyMode] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
 
   const {
     location,
@@ -57,7 +61,7 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
 
   const { status, services, errorMessage, refetch } = usePlaces(
     selectedCategory,
-    { location, nearbyOnly: useNearbyMode },
+    { location, nearbyOnly: useNearbyMode, searchQuery: activeSearch },
   );
 
   const handleBackPress = useCallback(() => {
@@ -94,6 +98,42 @@ export default function PlacesScreen({ navigation }: PlacesScreenProps) {
       />
 
       <View style={styles.contentWrap}>
+        <AppCard elevation="sm" style={styles.locationCard}>
+          <AppInput
+            placeholder="Search hospitals, fire stations, offices..."
+            value={searchText}
+            onChangeText={(val) => {
+              setSearchText(val);
+              if (!val.trim()) setActiveSearch('');
+            }}
+            onSubmitEditing={() => setActiveSearch(searchText.trim())}
+            returnKeyType="search"
+            leftIcon={<AppIcon name="search" size="sm" color={theme.colors.textSecondary} />}
+          />
+          <ButtonGroup>
+            <AppButton
+              label="Search Services"
+              variant="primary"
+              size="sm"
+              fullWidth={false}
+              onPress={() => setActiveSearch(searchText.trim())}
+              disabled={!searchText.trim()}
+            />
+            {activeSearch ? (
+              <AppButton
+                label="Clear"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={() => {
+                  setSearchText('');
+                  setActiveSearch('');
+                }}
+              />
+            ) : null}
+          </ButtonGroup>
+        </AppCard>
+
         <AppCard elevation="sm" style={styles.locationCard}>
           <View style={styles.locationRow}>
             <View style={styles.locationIconBox}>

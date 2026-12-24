@@ -39,3 +39,13 @@ export async function markAllNotificationsReadRequest(): Promise<
 
   return response.data;
 }
+
+export async function deleteNotificationRequest(
+  id: string,
+): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.delete<ApiResponse<undefined>>(
+    `/notifications/${id}`,
+  );
+
+  return response.data;
+}

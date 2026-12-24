@@ -1384,6 +1384,10 @@ export async function verifyReport(
     ? "Your report has been verified by a moderator."
     : "Verification has been removed from your report.",
   type: "report",
+  metadata: {
+    reportId: report._id.toString(),
+    verified,
+  },
 });
 
     const populatedReport = await report.populate(
@@ -1629,6 +1633,9 @@ export async function toggleObservation(
             title: 'Report Observed',
             message: 'Someone personally observed your reported issue.',
             type: 'report',
+            metadata: {
+              reportId: report._id.toString(),
+            },
           });
         } catch (e) {
           console.error('Failed to create notification', e);

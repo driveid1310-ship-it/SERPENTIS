@@ -19,6 +19,7 @@ import { useCity } from '../context/CityContext';
 import { getWeatherRequest } from '../api/environment';
 import { getApiErrorMessage } from '../config/axios';
 import type { WeatherData } from '../types/environment';
+import { formatWindSpeed } from '../utils/environmentalUnits';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Weather'>;
 
@@ -99,7 +100,13 @@ export function resolveWeatherIcon(
 export default function WeatherScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { selectedCity, temperatureUnit, setTemperatureUnit } = useCity();
+  const {
+    selectedCity,
+    temperatureUnit,
+    setTemperatureUnit,
+    windSpeedUnit,
+    setWindSpeedUnit,
+  } = useCity();
 
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -178,12 +185,21 @@ export default function WeatherScreen({ navigation }: Props) {
           />
 
           <ChoiceChip
-            label={`Unit: °${temperatureUnit}`}
+            label={`°${temperatureUnit}`}
             leftIcon="thermometer"
             selected
             size="sm"
             onPress={() => setTemperatureUnit(temperatureUnit === 'C' ? 'F' : 'C')}
             accessibilityLabel={`Switch temperature unit, currently degrees ${temperatureUnit}`}
+          />
+
+          <ChoiceChip
+            label={windSpeedUnit === 'ms' ? 'm/s' : 'km/h'}
+            leftIcon="wind"
+            selected
+            size="sm"
+            onPress={() => setWindSpeedUnit(windSpeedUnit === 'kmh' ? 'ms' : 'kmh')}
+            accessibilityLabel={`Switch wind speed unit, currently ${windSpeedUnit === 'ms' ? 'meters per second' : 'kilometers per hour'}`}
           />
         </View>
 
@@ -267,12 +283,12 @@ export default function WeatherScreen({ navigation }: Props) {
                   <Text style={styles.metricLabel}>Wind</Text>
                 </View>
                 <Text style={styles.metricVal}>
-                  {weather.current.windSpeedKmh.toFixed(1)} km/h
+                  {formatWindSpeed(weather.current.windSpeedKmh, windSpeedUnit)}
                 </Text>
                 <Text style={styles.metricSub}>
                   Gusts{' '}
                   {weather.current.windGustsKmh !== null
-                    ? `${weather.current.windGustsKmh.toFixed(1)} km/h`
+                    ? formatWindSpeed(weather.current.windGustsKmh, windSpeedUnit)
                     : '—'}
                 </Text>
               </AppCard>

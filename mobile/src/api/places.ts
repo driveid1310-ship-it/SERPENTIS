@@ -19,6 +19,16 @@ export async function getAllPlacesRequest(): Promise<ApiResponse<PlacesData>> {
   return response.data;
 }
 
+export async function searchPlacesRequest(
+  query: string,
+): Promise<ApiResponse<PlacesData>> {
+  const response = await axiosInstance.get<ApiResponse<PlacesData>>('/places/search', {
+    params: { query, limit: 25 },
+  });
+
+  return response.data;
+}
+
 export async function getPlacesByCategoryRequest(
   category: PlaceCategory,
 ): Promise<ApiResponse<PlacesData>> {

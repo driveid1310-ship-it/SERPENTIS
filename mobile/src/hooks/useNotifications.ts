@@ -3,6 +3,7 @@ import {
   fetchNotifications,
   markNotificationAsRead,
   markAllNotificationsAsRead,
+  removeNotificationItem,
   NotificationServiceError,
 } from '../services/notificationService';
 import type { Notification } from '../types/notification';
@@ -13,15 +14,20 @@ interface UseNotificationsResult {
   status: NotificationsStatus;
   notifications: Notification[];
   errorMessage: string | null;
+  actionError: string | null;
+  deletingId: string | null;
   refetch: () => void;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
+  deleteNotification: (id: string) => Promise<boolean>;
 }
 
 export function useNotifications(): UseNotificationsResult {
   const [status, setStatus] = useState<NotificationsStatus>('loading');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [refetchIndex, setRefetchIndex] = useState(0);
 
   useEffect(() => {
@@ -74,13 +80,43 @@ export function useNotifications(): UseNotificationsResult {
   }, []);
 
   const markAllAsRead = useCallback(async () => {
+    setActionError(null);
     try {
       await markAllNotificationsAsRead();
       setNotifications((previous) =>
         previous.map((item) => ({ ...item, isRead: true })),
       );
-    } catch {
-      // Request failed — leave existing state untouched.
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof NotificationServiceError
+          ? error.message
+          : 'Unable to mark all notifications as read.',
+      );
+    }
+  }, []);
+
+  const deleteNotification = useCallback(async (id: string): Promise<boolean> => {
+    setActionError(null);
+    setDeletingId(id);
+    try {
+      await removeNotificationItem(id);
+      setNotifications((previous) => {
+        const next = previous.filter((item) => item._id !== id);
+        if (next.length === 0) {
+          setStatus('empty');
+        }
+        return next;
+      });
+      return true;
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof NotificationServiceError
+          ? error.message
+          : 'Unable to delete notification.',
+      );
+      return false;
+    } finally {
+      setDeletingId(null);
     }
   }, []);
 
@@ -88,9 +124,12 @@ export function useNotifications(): UseNotificationsResult {
     status,
     notifications,
     errorMessage,
+    actionError,
+    deletingId,
     refetch,
     markAsRead,
     markAllAsRead,
+    deleteNotification,
   };
 }
 

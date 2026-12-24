@@ -40,17 +40,31 @@ export async function getMyContributions(
     }
 
     const reports = await Report.find({ reportedBy: userId }).select('category status createdAt').lean();
-    const comments = await Comment.find({ user: userId }).populate('report', 'category').select('content report createdAt').lean();
+    const comments = await Comment.find({ user: userId }).populate('report', '_id category').select('content report createdAt').lean();
 
     const contributions: any[] = [];
 
     reports.forEach((r) => {
-      contributions.push({ id: r._id, type: 'REPORT', title: `Reported ${r.category}`, status: r.status, date: r.createdAt });
+      contributions.push({
+        id: r._id,
+        reportId: r._id,
+        type: 'REPORT',
+        title: `Reported ${r.category}`,
+        status: r.status,
+        date: r.createdAt,
+      });
     });
 
     comments.forEach((c) => {
-      const cat = (c.report as any)?.category || 'a report';
-      contributions.push({ id: c._id, type: 'COMMENT', title: `Commented on ${cat}`, date: c.createdAt });
+      const rep = c.report as any;
+      const cat = rep?.category || 'a report';
+      contributions.push({
+        id: c._id,
+        reportId: rep?._id || null,
+        type: 'COMMENT',
+        title: `Commented on ${cat}`,
+        date: c.createdAt,
+      });
     });
 
     contributions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());

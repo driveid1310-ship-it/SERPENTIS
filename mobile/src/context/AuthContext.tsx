@@ -75,11 +75,22 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const logout = useCallback(async () => {
     setLoading(true);
     try {
+      await authService.logoutSession();
       await clearSession();
     } finally {
       setLoading(false);
     }
   }, [clearSession]);
+
+  const applyAuthenticatedSession = useCallback(
+    async (authData: { token: string; user: User }) => {
+      await saveToken(authData.token);
+      await persistUserCache(authData.user);
+      setToken(authData.token);
+      setUser(authData.user);
+    },
+    [persistUserCache],
+  );
 
   // Re-fetches the current user via the same GET /auth/me path already
   // used during session restore, so screens can pick up server-side
@@ -177,8 +188,19 @@ restoreSession().catch(console.error);
       register,
       logout,
       refreshUser,
+      applyAuthenticatedSession,
     }),
-    [user, token, loading, isAuthenticated, login, register, logout, refreshUser],
+    [
+      user,
+      token,
+      loading,
+      isAuthenticated,
+      login,
+      register,
+      logout,
+      refreshUser,
+      applyAuthenticatedSession,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

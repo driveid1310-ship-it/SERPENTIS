@@ -15,7 +15,17 @@ import { createGroupRequest, type Group } from '../api/groups';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateGroup'>;
 
-const PRESET_CATEGORIES = ['Civic', 'Climate', 'Safety', 'Heritage', 'Cleanliness'];
+const PRESET_CATEGORIES = [
+  'Civic',
+  'Environment',
+  'Safety',
+  'Local Area',
+  'Infrastructure',
+  'Heritage',
+  'Students',
+  'Residents',
+  'Other',
+];
 
 export default function CreateGroupScreen({ navigation }: Props) {
   const { theme } = useTheme();

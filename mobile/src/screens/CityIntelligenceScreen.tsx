@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { dialPhoneNumber } from '../utils/dialer';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
@@ -186,10 +187,18 @@ export default function CityIntelligenceScreen({ navigation }: Props) {
                   </View>
                   <View style={styles.helplineGrid}>
                     {smartCity.disasterPreparedness.nationalEmergencyContacts.map((c: any) => (
-                      <View key={c.number} style={styles.helplineChip}>
+                      <Pressable
+                        key={c.number}
+                        style={styles.helplineChip}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Call ${c.label} on ${c.number}`}
+                        onPress={() => {
+                          dialPhoneNumber(String(c.number));
+                        }}
+                      >
                         <Text style={styles.helplineNum}>{c.number}</Text>
                         <Text style={styles.helplineLbl}>{c.label}</Text>
-                      </View>
+                      </Pressable>
                     ))}
                   </View>
                   <Text style={styles.subHeading}>

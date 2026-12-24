@@ -2,6 +2,7 @@ import axios from 'axios';
 import {
   getAllPlacesRequest,
   getPlacesByCategoryRequest,
+  searchPlacesRequest,
   getFavoritePlacesRequest,
   favoritePlaceRequest,
   unfavoritePlaceRequest,
@@ -39,17 +40,24 @@ function extractErrorMessage(error: unknown, fallback: string): string {
 
 export async function fetchHeritagePlaces(
   category: PlaceCategory | null,
+  searchQuery?: string,
 ): Promise<Place[]> {
   try {
-    const response = category
-      ? await getPlacesByCategoryRequest(category)
-      : await getAllPlacesRequest();
+    const trimmedQuery = searchQuery?.trim() ?? '';
+    const response = trimmedQuery
+      ? await searchPlacesRequest(trimmedQuery)
+      : category
+        ? await getPlacesByCategoryRequest(category)
+        : await getAllPlacesRequest();
 
     if (!response.success) {
       throw new HeritageServiceError(response.message);
     }
 
-    return response.data.places;
+    const places = response.data.places;
+    return trimmedQuery && category
+      ? places.filter((place) => place.category === category)
+      : places;
   } catch (error) {
     if (error instanceof HeritageServiceError) {
       throw error;

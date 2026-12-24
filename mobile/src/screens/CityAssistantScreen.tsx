@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { launchImageLibrary } from 'react-native-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import IconButton from '../components/Button/IconButton';
+import { ButtonGroup } from '../components/Button/ButtonGroup';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
@@ -14,9 +17,24 @@ import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getApiErrorMessage } from '../config/axios';
-import { askAssistantRequest, getAssistantSummaryRequest } from '../api/environment';
+import {
+  analyzeEnvironmentalImageRequest,
+  askAssistantRequest,
+  getAssistantSummaryRequest,
+  type AssistantHistoryTurn,
+} from '../api/environment';
+import { uploadReportImage } from '../services/reportService';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CityAssistant'>;
+
+interface ConversationEntry {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  provider?: string;
+  sources?: string[];
+  disclaimer?: string;
+}
 
 const SUGGESTED_QUESTIONS = [
   'Is the air quality safe today?',
@@ -33,9 +51,12 @@ export default function CityAssistantScreen({ navigation }: Props) {
 
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
-  const [reply, setReply] = useState<any>(null);
+  const [conversation, setConversation] = useState<ConversationEntry[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [visionResult, setVisionResult] = useState<any>(null);
+  const [visionError, setVisionError] = useState<string | null>(null);
 
   const loadSummary = useCallback(() => {
     setSummaryError(null);
@@ -61,38 +82,121 @@ export default function CityAssistantScreen({ navigation }: Props) {
   const handleAsk = useCallback(
     async (qText?: string) => {
       const target = (qText ?? question).trim();
-      if (target.length < 3) return;
-      if (qText) setQuestion(qText);
+      if (target.length < 3 || asking) return;
+      if (qText) {
+        setQuestion('');
+      } else {
+        setQuestion('');
+      }
+
+      const historyPayload: AssistantHistoryTurn[] = conversation
+        .slice(-6)
+        .map((turn) => ({ role: turn.role, text: turn.text }));
+
+      const userTurn: ConversationEntry = {
+        id: `u-${Date.now()}-${Math.random()}`,
+        role: 'user',
+        text: target,
+      };
+      setConversation((prev) => [...prev, userTurn]);
       setAsking(true);
       try {
         const res = await askAssistantRequest({
           question: target,
           slug: selectedCity.slug,
+          history: historyPayload,
         });
         if (res.success && 'data' in res) {
-          setReply(res.data);
+          const replyTurn: ConversationEntry = {
+            id: `a-${Date.now()}-${Math.random()}`,
+            role: 'assistant',
+            text: res.data.answer,
+            provider: res.data.provider,
+            sources: res.data.sources,
+            disclaimer: res.data.disclaimer,
+          };
+          setConversation((prev) => [...prev, replyTurn]);
         }
-      } catch {
-        setReply({
-          answer:
-            'Unable to reach City Intelligence Assistant. Check your connection and try again.',
-          provider: 'Offline',
-          disclaimer: '',
-          sources: [],
-        });
+      } catch (err) {
+        setConversation((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}-${Math.random()}`,
+            role: 'assistant',
+            text: getApiErrorMessage(
+              err,
+              'Unable to reach City Intelligence Assistant. Check your connection and try again.',
+            ),
+            provider: 'Offline',
+          },
+        ]);
       } finally {
         setAsking(false);
       }
     },
-    [question, selectedCity.slug],
+    [asking, conversation, question, selectedCity.slug],
   );
+
+  const handleAnalyzePhoto = useCallback(async () => {
+    if (analyzingPhoto) return;
+    setVisionError(null);
+    setVisionResult(null);
+
+    try {
+      const pickerRes = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+      });
+      if (pickerRes.didCancel || !pickerRes.assets?.length) {
+        return;
+      }
+
+      const asset = pickerRes.assets[0];
+      if (!asset?.uri) {
+        setVisionError('Selected image file is missing a valid URI.');
+        return;
+      }
+
+      setAnalyzingPhoto(true);
+      const uploadedUrl = await uploadReportImage(asset);
+      const analysisRes = await analyzeEnvironmentalImageRequest({
+        imageUrl: uploadedUrl,
+        description: question.trim() || undefined,
+      });
+
+      if (analysisRes.success && 'data' in analysisRes) {
+        setVisionResult(analysisRes.data);
+      } else {
+        setVisionError(analysisRes.message || 'Visual analysis failed.');
+      }
+    } catch (err) {
+      setVisionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to upload or analyze the selected photo.',
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+    }
+  }, [analyzingPhoto, question]);
 
   return (
     <Screen scrollable keyboardAvoiding>
       <Header
         title="City AI Assistant"
-        subtitle={`Live Q&A & Pattern Insights • ${selectedCity.name}`}
+        subtitle={`Multi-turn Q&A & Photo Insights • ${selectedCity.name}`}
         onBackPress={() => navigation.goBack()}
+        rightSlot={
+          conversation.length > 0 ? (
+            <IconButton
+              icon="trash-2"
+              size="sm"
+              variant="surface"
+              accessibilityLabel="Clear conversation history"
+              onPress={() => setConversation([])}
+            />
+          ) : undefined
+        }
       />
 
       <View style={styles.contentWrap}>
@@ -137,22 +241,78 @@ export default function CityAssistantScreen({ navigation }: Props) {
           </View>
 
           <AppInput
-            placeholder="Ask about AQI, rain, heat, or hotspots..."
+            placeholder="Ask a follow-up or new question..."
             value={question}
             onChangeText={setQuestion}
             leftIcon={<AppIcon name="bot" size="sm" color={theme.colors.primary} />}
           />
 
-          <AppButton
-            label="Ask SERPENTIS"
-            loadingLabel="Analyzing Live Data..."
-            onPress={() => handleAsk()}
-            loading={asking}
-            disabled={asking || question.trim().length < 3}
-            size="md"
-            rightIcon={<AppIcon name="send" size="xs" color={theme.colors.onPrimary} />}
-          />
+          <ButtonGroup>
+            <AppButton
+              label="Ask SERPENTIS"
+              loadingLabel="Analyzing..."
+              onPress={() => handleAsk()}
+              loading={asking}
+              disabled={asking || question.trim().length < 3}
+              size="md"
+              rightIcon={<AppIcon name="send" size="xs" color={theme.colors.onPrimary} />}
+            />
+            <AppButton
+              label="Analyze Photo"
+              loadingLabel="Uploading..."
+              variant="secondary"
+              size="md"
+              loading={analyzingPhoto}
+              disabled={analyzingPhoto}
+              leftIcon={<AppIcon name="camera" size="xs" color={theme.colors.primary} />}
+              onPress={handleAnalyzePhoto}
+            />
+          </ButtonGroup>
         </AppCard>
+
+        {visionError ? (
+          <AppCard style={[styles.card, styles.visionWarnCard]}>
+            <Text style={styles.visionErrorText}>{visionError}</Text>
+          </AppCard>
+        ) : null}
+
+        {visionResult ? (
+          <AppCard elevation="md" style={styles.card}>
+            <View style={styles.replyHeader}>
+              <StatusBadge
+                label={
+                  visionResult.analysisAvailable
+                    ? `Vision • ${visionResult.provider}`
+                    : 'Vision Unavailable'
+                }
+                tone={visionResult.analysisAvailable ? 'info' : 'warning'}
+                icon="camera"
+              />
+            </View>
+            {visionResult.analysisAvailable ? (
+              <>
+                <Text style={styles.answerText}>
+                  Detected:{' '}
+                  {visionResult.detectedIssues?.length
+                    ? visionResult.detectedIssues.join(', ')
+                    : 'No clear environmental hazard identified'}
+                </Text>
+                {visionResult.suggestedCategory ? (
+                  <Text style={styles.sourcesText}>
+                    Suggested Category: {visionResult.suggestedCategory}
+                  </Text>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.bodyText}>
+                {visionResult.unavailableReason || visionResult.confidenceNote}
+              </Text>
+            )}
+            {visionResult.confidenceNote ? (
+              <Text style={styles.metaText}>{visionResult.confidenceNote}</Text>
+            ) : null}
+          </AppCard>
+        ) : null}
 
         {asking ? (
           <View style={styles.loadingRow}>
@@ -161,22 +321,33 @@ export default function CityAssistantScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        {reply ? (
-          <AppCard elevation="md" style={styles.card}>
+        {conversation.map((turn) => (
+          <AppCard
+            key={turn.id}
+            elevation={turn.role === 'assistant' ? 'md' : 'sm'}
+            style={[
+              styles.card,
+              turn.role === 'user' ? styles.userTurnCard : undefined,
+            ]}
+          >
             <View style={styles.replyHeader}>
-              <StatusBadge label={reply.provider} tone="primary" icon="bot" />
+              <StatusBadge
+                label={turn.role === 'user' ? 'You' : turn.provider || 'SERPENTIS'}
+                tone={turn.role === 'user' ? 'neutral' : 'primary'}
+                icon={turn.role === 'user' ? 'user' : 'bot'}
+              />
             </View>
-            <Text style={styles.answerText}>{reply.answer}</Text>
-            {reply.sources?.length > 0 ? (
+            <Text style={styles.answerText}>{turn.text}</Text>
+            {turn.sources && turn.sources.length > 0 ? (
               <Text style={styles.sourcesText}>
-                Sources: {reply.sources.join(' • ')}
+                Sources: {turn.sources.join(' • ')}
               </Text>
             ) : null}
-            {reply.disclaimer ? (
-              <Text style={styles.metaText}>{reply.disclaimer}</Text>
+            {turn.disclaimer ? (
+              <Text style={styles.metaText}>{turn.disclaimer}</Text>
             ) : null}
           </AppCard>
-        ) : null}
+        ))}
       </View>
     </Screen>
   );
@@ -190,6 +361,19 @@ const createStyles = (theme: ThemeTokens) =>
     card: {
       marginBottom: theme.spacing.md,
       padding: theme.spacing.md,
+    },
+    userTurnCard: {
+      borderColor: theme.colors.borderStrong,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    visionWarnCard: {
+      borderColor: theme.colors.warning + '66',
+      backgroundColor: theme.colors.warningSoft,
+    },
+    visionErrorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.warning,
+      lineHeight: 18,
     },
     eyebrowRow: {
       flexDirection: 'row',

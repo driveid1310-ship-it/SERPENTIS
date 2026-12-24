@@ -3,6 +3,7 @@ import {
   getNotificationsRequest,
   markNotificationReadRequest,
   markAllNotificationsReadRequest,
+  deleteNotificationRequest,
 } from '../api/notifications';
 import type { Notification } from '../types/notification';
 
@@ -94,6 +95,26 @@ export async function markAllNotificationsAsRead(): Promise<void> {
       extractErrorMessage(
         error,
         'Unable to mark all notifications as read.',
+      ),
+    );
+  }
+}
+
+export async function removeNotificationItem(id: string): Promise<void> {
+  try {
+    const response = await deleteNotificationRequest(id);
+
+    if (!response.success) {
+      throw new NotificationServiceError(response.message);
+    }
+  } catch (error) {
+    if (error instanceof NotificationServiceError) {
+      throw error;
+    }
+    throw new NotificationServiceError(
+      extractErrorMessage(
+        error,
+        'Unable to delete notification.',
       ),
     );
   }

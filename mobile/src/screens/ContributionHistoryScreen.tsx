@@ -56,12 +56,18 @@ export default function ContributionHistoryScreen({ navigation }: Props) {
 
   const renderItem = ({ item }: { item: any }) => {
     const isReport = item.type === 'REPORT';
+    const targetReportId =
+      typeof item.reportId === 'string' && item.reportId.trim()
+        ? item.reportId.trim()
+        : isReport && item.id
+          ? String(item.id)
+          : null;
     return (
       <AppCard
         style={styles.card}
         onPress={
-          isReport && item.id
-            ? () => navigation.navigate('ReportDetails', { reportId: String(item.id) })
+          targetReportId
+            ? () => navigation.navigate('ReportDetails', { reportId: targetReportId })
             : undefined
         }
       >

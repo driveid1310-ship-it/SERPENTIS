@@ -14,6 +14,7 @@ import {
   Map,
   Marker,
   type CameraRef,
+  type GeoJSONSourceRef,
 } from '@maplibre/maplibre-react-native';
 import type { GeoJSONPoint, Report } from '../../types/report';
 import type { Place } from '../../types/place';
@@ -98,6 +99,8 @@ export default function SerpentisMap({
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const cameraRef = useRef<CameraRef>(null);
+  const reportsSourceRef = useRef<GeoJSONSourceRef>(null);
+  const poiSourceRef = useRef<GeoJSONSourceRef>(null);
   const hasCenteredOnUserRef = useRef(false);
   const lastTargetKeyRef = useRef<string | null>(null);
   const lastRecenterTriggerRef = useRef(recenterTrigger);
@@ -138,149 +141,247 @@ export default function SerpentisMap({
     };
   }, [latitude, longitude]);
 
-  const reportMarkers = useMemo(
-    () =>
-      reports?.flatMap((report) => {
-        const coordinates: unknown = report.location?.coordinates;
-        if (
-          !Array.isArray(coordinates) ||
-          coordinates.length !== 2 ||
-          !coordinates.every(
-            (coordinate) =>
-              typeof coordinate === 'number' && Number.isFinite(coordinate),
-          )
-        ) {
-          return [];
-        }
+  const reportLookup = useMemo(() => {
+    const map: Record<string, Report> = {};
+    (reports ?? []).forEach((r) => {
+      map[r._id] = r;
+    });
+    return map;
+  }, [reports]);
 
-        return [
-          <Marker
-            key={`rep-${report._id}`}
-            id={`rep-${report._id}`}
-            lngLat={coordinates as [number, number]}
-            onPress={() => onReportMarkerPress?.(report)}
-          >
-            <View style={styles.reportMarker} />
-          </Marker>,
-        ];
-      }) ?? [],
-    [onReportMarkerPress, reports, styles.reportMarker],
-  );
+  const reportsGeoJson = useMemo(() => {
+    const features = (reports ?? []).flatMap((report) => {
+      const coords: unknown = report.location?.coordinates;
+      if (
+        !Array.isArray(coords) ||
+        coords.length !== 2 ||
+        !coords.every((c) => typeof c === 'number' && Number.isFinite(c))
+      ) {
+        return [];
+      }
+      return [
+        {
+          type: 'Feature' as const,
+          id: `rep-${report._id}`,
+          properties: {
+            entityType: 'report',
+            entityId: report._id,
+            category: report.category,
+          },
+          geometry: {
+            type: 'Point' as const,
+            coordinates: coords as [number, number],
+          },
+        },
+      ];
+    });
+    return {
+      type: 'FeatureCollection' as const,
+      features,
+    };
+  }, [reports]);
 
-  const placeMarkers = useMemo(
-    () =>
-      places?.flatMap((place) => {
-        const coordinates: unknown = place.location?.coordinates;
-        if (
-          !Array.isArray(coordinates) ||
-          coordinates.length !== 2 ||
-          !coordinates.every(
-            (coordinate) =>
-              typeof coordinate === 'number' && Number.isFinite(coordinate),
-          )
-        ) {
-          return [];
-        }
+  const placeLookup = useMemo(() => {
+    const map: Record<string, Place> = {};
+    (places ?? []).forEach((p) => {
+      map[p._id] = p;
+    });
+    return map;
+  }, [places]);
 
-        return [
-          <Marker
-            key={`plc-${place._id}`}
-            id={`plc-${place._id}`}
-            lngLat={coordinates as [number, number]}
-            onPress={() => onPlaceMarkerPress?.(place)}
-          >
-            <View style={styles.placeMarker} />
-          </Marker>,
-        ];
-      }) ?? [],
-    [onPlaceMarkerPress, places, styles.placeMarker],
-  );
+  const serviceLookup = useMemo(() => {
+    const map: Record<string, PublicService> = {};
+    (services ?? []).forEach((s) => {
+      map[s._id] = s;
+    });
+    return map;
+  }, [services]);
 
-  const serviceMarkers = useMemo(
-    () =>
-      services?.flatMap((service) => {
-        const coordinates: unknown = service.location?.coordinates;
-        if (
-          !Array.isArray(coordinates) ||
-          coordinates.length !== 2 ||
-          !coordinates.every(
-            (coordinate) =>
-              typeof coordinate === 'number' && Number.isFinite(coordinate),
-          )
-        ) {
-          return [];
-        }
+  const envSelectionLookup = useMemo(() => {
+    const map: Record<string, EnvironmentalPinSelection> = {};
+    (aqiStations ?? []).forEach((st) => {
+      const coords = st.location?.coordinates;
+      if (!Array.isArray(coords) || coords.length !== 2) return;
+      map[`station:${st._id}`] = {
+        id: st._id,
+        title: st.name,
+        subtitle: `${st.provider} (${st.reliabilityTier})`,
+        badge: 'OFFICIAL STATION',
+        color: theme.colors.primary,
+        coordinates: coords,
+      };
+    });
+    (envMarkers ?? []).forEach((item) => {
+      const coords = item.location?.coordinates;
+      if (!Array.isArray(coords) || coords.length !== 2) return;
+      const color = ENV_KIND_COLOR[item.kind] || '#F97316';
+      map[`env:${item.kind}:${item._id}`] = {
+        id: item._id,
+        title: item.title,
+        subtitle: `Category: ${item.category}${item.status ? ` • ${item.status}` : ''}`,
+        badge: item.kind === 'green' ? 'GREEN SPACE' : 'CITIZEN REPORT',
+        color,
+        coordinates: coords,
+      };
+    });
+    return map;
+  }, [aqiStations, envMarkers, theme.colors.primary]);
 
-        return [
-          <Marker
-            key={`svc-${service._id}`}
-            id={`svc-${service._id}`}
-            lngLat={coordinates as [number, number]}
-            onPress={() => onServiceMarkerPress?.(service)}
-          >
-            <View style={styles.serviceMarker} />
-          </Marker>,
-        ];
-      }) ?? [],
-    [onServiceMarkerPress, services, styles.serviceMarker],
-  );
+  const poiGeoJson = useMemo(() => {
+    const features: Array<{
+      type: 'Feature';
+      id: string;
+      properties: Record<string, string>;
+      geometry: { type: 'Point'; coordinates: [number, number] };
+    }> = [];
 
-  const stationMarkers = useMemo(
-    () =>
-      aqiStations?.flatMap((st) => {
-        const coords = st.location?.coordinates;
-        if (!Array.isArray(coords) || coords.length !== 2) return [];
-        return [
-          <Marker
-            key={`st-${st._id}`}
-            id={`st-${st._id}`}
-            lngLat={coords}
-            onPress={() =>
-              onEnvMarkerPress?.({
-                id: st._id,
-                title: st.name,
-                subtitle: `${st.provider} (${st.reliabilityTier})`,
-                badge: 'OFFICIAL STATION',
-                color: theme.colors.primary,
-                coordinates: coords,
-              })
-            }
-          >
-            <View style={styles.stationMarker} />
-          </Marker>,
-        ];
-      }) ?? [],
-    [aqiStations, onEnvMarkerPress, styles.stationMarker, theme.colors.primary],
-  );
+    (places ?? []).forEach((place) => {
+      const coords: unknown = place.location?.coordinates;
+      if (
+        !Array.isArray(coords) ||
+        coords.length !== 2 ||
+        !coords.every((c) => typeof c === 'number' && Number.isFinite(c))
+      ) {
+        return;
+      }
+      features.push({
+        type: 'Feature',
+        id: `plc-${place._id}`,
+        properties: {
+          entityType: 'place',
+          entityId: place._id,
+          color: '#8B5CF6',
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: coords as [number, number],
+        },
+      });
+    });
 
-  const envLayerMarkers = useMemo(
-    () =>
-      envMarkers?.flatMap((item) => {
-        const coords = item.location?.coordinates;
-        if (!Array.isArray(coords) || coords.length !== 2) return [];
-        const color = ENV_KIND_COLOR[item.kind] || '#F97316';
-        return [
-          <Marker
-            key={`env-${item.kind}-${item._id}`}
-            id={`env-${item.kind}-${item._id}`}
-            lngLat={coords}
-            onPress={() =>
-              onEnvMarkerPress?.({
-                id: item._id,
-                title: item.title,
-                subtitle: `Category: ${item.category}${item.status ? ` • ${item.status}` : ''}`,
-                badge: item.kind === 'green' ? 'GREEN SPACE' : 'CITIZEN REPORT',
-                color,
-                coordinates: coords,
-              })
-            }
-          >
-            <View style={[styles.envCircleMarker, { backgroundColor: color }]} />
-          </Marker>,
-        ];
-      }) ?? [],
-    [envMarkers, onEnvMarkerPress, styles.envCircleMarker],
-  );
+    (services ?? []).forEach((service) => {
+      const coords: unknown = service.location?.coordinates;
+      if (
+        !Array.isArray(coords) ||
+        coords.length !== 2 ||
+        !coords.every((c) => typeof c === 'number' && Number.isFinite(c))
+      ) {
+        return;
+      }
+      features.push({
+        type: 'Feature',
+        id: `svc-${service._id}`,
+        properties: {
+          entityType: 'service',
+          entityId: service._id,
+          color: '#0284C7',
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: coords as [number, number],
+        },
+      });
+    });
+
+    (aqiStations ?? []).forEach((st) => {
+      const coords = st.location?.coordinates;
+      if (!Array.isArray(coords) || coords.length !== 2) return;
+      features.push({
+        type: 'Feature',
+        id: `st-${st._id}`,
+        properties: {
+          entityType: 'env',
+          entityId: `station:${st._id}`,
+          color: theme.colors.primary,
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: coords,
+        },
+      });
+    });
+
+    (envMarkers ?? []).forEach((item) => {
+      const coords = item.location?.coordinates;
+      if (!Array.isArray(coords) || coords.length !== 2) return;
+      features.push({
+        type: 'Feature',
+        id: `env-${item.kind}-${item._id}`,
+        properties: {
+          entityType: 'env',
+          entityId: `env:${item.kind}:${item._id}`,
+          color: ENV_KIND_COLOR[item.kind] || '#F97316',
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: coords,
+        },
+      });
+    });
+
+    return {
+      type: 'FeatureCollection' as const,
+      features,
+    };
+  }, [aqiStations, envMarkers, places, services, theme.colors.primary]);
+
+  const handleClusterExpansion = async (
+    sourceRef: React.RefObject<GeoJSONSourceRef | null>,
+    feature: any,
+  ) => {
+    const clusterId = Number(feature?.properties?.cluster_id);
+    const coords = feature?.geometry?.coordinates;
+    if (!Number.isFinite(clusterId) || !Array.isArray(coords) || coords.length !== 2) {
+      return;
+    }
+    try {
+      const zoom = await sourceRef.current?.getClusterExpansionZoom(clusterId);
+      if (typeof zoom === 'number' && Number.isFinite(zoom)) {
+        cameraRef.current?.easeTo({
+          center: [coords[0], coords[1]],
+          zoom: Math.min(18, zoom + 0.5),
+          duration: 350,
+        });
+      }
+    } catch {
+      // ignore if map view was torn down
+    }
+  };
+
+  const handleReportsSourcePress = async (event: any) => {
+    const feature = event?.nativeEvent?.features?.[0];
+    if (!feature) return;
+    if (feature.properties?.cluster) {
+      await handleClusterExpansion(reportsSourceRef, feature);
+      return;
+    }
+    const entityId = String(feature.properties?.entityId ?? '');
+    const report = reportLookup[entityId];
+    if (report) {
+      onReportMarkerPress?.(report);
+    }
+  };
+
+  const handlePoiSourcePress = async (event: any) => {
+    const feature = event?.nativeEvent?.features?.[0];
+    if (!feature) return;
+    if (feature.properties?.cluster) {
+      await handleClusterExpansion(poiSourceRef, feature);
+      return;
+    }
+    const entityType = String(feature.properties?.entityType ?? '');
+    const entityId = String(feature.properties?.entityId ?? '');
+    if (entityType === 'place') {
+      const place = placeLookup[entityId];
+      if (place) onPlaceMarkerPress?.(place);
+    } else if (entityType === 'service') {
+      const service = serviceLookup[entityId];
+      if (service) onServiceMarkerPress?.(service);
+    } else if (entityType === 'env') {
+      const selection = envSelectionLookup[entityId];
+      if (selection) onEnvMarkerPress?.(selection);
+    }
+  };
 
   useEffect(() => {
     if (!isMapReady) return;
@@ -425,11 +526,99 @@ export default function SerpentisMap({
           </Marker>
         ) : null}
 
-        {reportMarkers}
-        {placeMarkers}
-        {serviceMarkers}
-        {stationMarkers}
-        {envLayerMarkers}
+        {reportsGeoJson.features.length > 0 ? (
+          <GeoJSONSource
+            ref={reportsSourceRef}
+            id="serpentis-reports-source"
+            data={reportsGeoJson}
+            cluster
+            clusterRadius={46}
+            clusterMaxZoom={14}
+            onPress={handleReportsSourcePress}
+          >
+            <Layer
+              id="serpentis-reports-clusters"
+              type="circle"
+              filter={['has', 'point_count']}
+              paint={{
+                'circle-color': '#EF4444',
+                'circle-radius': ['step', ['get', 'point_count'], 18, 10, 22, 30, 26],
+                'circle-stroke-color': '#FFFFFF',
+                'circle-stroke-width': 2.5,
+              }}
+            />
+            <Layer
+              id="serpentis-reports-cluster-count"
+              type="symbol"
+              filter={['has', 'point_count']}
+              layout={{
+                'text-field': ['to-string', ['get', 'point_count']],
+                'text-size': 12,
+              }}
+              paint={{
+                'text-color': '#FFFFFF',
+              }}
+            />
+            <Layer
+              id="serpentis-reports-points"
+              type="circle"
+              filter={['!', ['has', 'point_count']]}
+              paint={{
+                'circle-color': '#EF4444',
+                'circle-radius': 8,
+                'circle-stroke-color': '#FFFFFF',
+                'circle-stroke-width': 2,
+              }}
+            />
+          </GeoJSONSource>
+        ) : null}
+
+        {poiGeoJson.features.length > 0 ? (
+          <GeoJSONSource
+            ref={poiSourceRef}
+            id="serpentis-poi-source"
+            data={poiGeoJson}
+            cluster
+            clusterRadius={44}
+            clusterMaxZoom={14}
+            onPress={handlePoiSourcePress}
+          >
+            <Layer
+              id="serpentis-poi-clusters"
+              type="circle"
+              filter={['has', 'point_count']}
+              paint={{
+                'circle-color': '#0EA5E9',
+                'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 30, 24],
+                'circle-stroke-color': '#FFFFFF',
+                'circle-stroke-width': 2,
+              }}
+            />
+            <Layer
+              id="serpentis-poi-cluster-count"
+              type="symbol"
+              filter={['has', 'point_count']}
+              layout={{
+                'text-field': ['to-string', ['get', 'point_count']],
+                'text-size': 12,
+              }}
+              paint={{
+                'text-color': '#FFFFFF',
+              }}
+            />
+            <Layer
+              id="serpentis-poi-points"
+              type="circle"
+              filter={['!', ['has', 'point_count']]}
+              paint={{
+                'circle-color': ['get', 'color'],
+                'circle-radius': 7.5,
+                'circle-stroke-color': '#FFFFFF',
+                'circle-stroke-width': 2,
+              }}
+            />
+          </GeoJSONSource>
+        ) : null}
       </Map>
 
       {!isMapReady && !mapLoadFailed ? (

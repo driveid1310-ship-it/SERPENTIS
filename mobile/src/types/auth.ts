@@ -46,4 +46,5 @@ export interface AuthContextValue {
   register: (credentials: RegisterCredentials) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  applyAuthenticatedSession: (authData: AuthData) => Promise<void>;
 }

@@ -72,3 +72,36 @@ export async function getCurrentUserRequest(): Promise<ApiResponse<{ user: User 
 
   return response.data;
 }
+
+export async function logoutRequest(): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.post<ApiResponse<undefined>>('/auth/logout');
+  return response.data;
+}
+
+export async function changePasswordRequest(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<ApiResponse<AuthData>> {
+  const response = await axiosInstance.post<ApiResponse<AuthData>>(
+    '/auth/change-password',
+    payload,
+  );
+  return response.data;
+}
+
+export async function exportMyDataRequest(): Promise<ApiResponse<Record<string, unknown>>> {
+  const response = await axiosInstance.get<ApiResponse<Record<string, unknown>>>(
+    '/auth/me/export',
+  );
+  return response.data;
+}
+
+export async function deleteMyAccountRequest(payload: {
+  password: string;
+  confirmation: 'DELETE';
+}): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.delete<ApiResponse<undefined>>('/auth/me', {
+    data: payload,
+  });
+  return response.data;
+}

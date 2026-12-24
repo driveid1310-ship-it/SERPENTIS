@@ -3,6 +3,7 @@ import {
   getAllPublicServicesRequest,
   getNearbyPublicServicesRequest,
   getPublicServicesByCategoryRequest,
+  searchPublicServicesRequest,
 } from '../api/publicServices';
 import type { PublicService, ServiceCategory } from '../types/publicService';
 
@@ -35,17 +36,24 @@ function extractErrorMessage(error: unknown, fallback: string): string {
 
 export async function fetchPublicServices(
   category: ServiceCategory | null,
+  searchQuery?: string,
 ): Promise<PublicService[]> {
   try {
-    const response = category
-      ? await getPublicServicesByCategoryRequest(category)
-      : await getAllPublicServicesRequest();
+    const trimmedQuery = searchQuery?.trim() ?? '';
+    const response = trimmedQuery
+      ? await searchPublicServicesRequest(trimmedQuery)
+      : category
+        ? await getPublicServicesByCategoryRequest(category)
+        : await getAllPublicServicesRequest();
 
     if (!response.success) {
       throw new PlaceServiceError(response.message);
     }
 
-    return response.data.services;
+    const services = response.data.services;
+    return trimmedQuery && category
+      ? services.filter((service) => service.category === category)
+      : services;
   } catch (error) {
     if (error instanceof PlaceServiceError) {
       throw error;
