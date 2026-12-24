@@ -5,10 +5,12 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import AppButton from '../components/Button/AppButton';
 import AppIcon from '../components/Icon/AppIcon';
 import IconButton from '../components/Button/IconButton';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import { ButtonGroup } from '../components/Button/ButtonGroup';
+import BottomSheet from '../components/Sheet/BottomSheet';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
 import ErrorState from '../components/Feedback/ErrorState';
@@ -19,6 +21,7 @@ import { useCity } from '../context/CityContext';
 import { getApiErrorMessage } from '../config/axios';
 import { getAlertHistoryRequest, getAlertsRequest } from '../api/environment';
 import type { EnvironmentalAlertItem } from '../types/environment';
+import type { EnvironmentalAlertSubscriptionPreferences } from '../utils/environmentalUnits';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EnvironmentalAlerts'>;
 
@@ -45,7 +48,7 @@ interface AlertTelemetryMeta {
 export default function EnvironmentalAlertsScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { selectedCity } = useCity();
+  const { selectedCity, alertPreferences, setAlertPreferences } = useCity();
 
   const [tab, setTab] = useState<'active' | 'history'>('active');
   const [activeAlerts, setActiveAlerts] = useState<EnvironmentalAlertItem[]>([]);
@@ -53,6 +56,25 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [telemetryMeta, setTelemetryMeta] = useState<AlertTelemetryMeta | null>(null);
+  const [prefsModalVisible, setPrefsModalVisible] = useState(false);
+  const [draftPrefs, setDraftPrefs] =
+    useState<EnvironmentalAlertSubscriptionPreferences>(alertPreferences);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const openPreferencesSheet = useCallback(() => {
+    setDraftPrefs(alertPreferences);
+    setPrefsModalVisible(true);
+  }, [alertPreferences]);
+
+  const handleSavePrefs = useCallback(async () => {
+    setSavingPrefs(true);
+    try {
+      await setAlertPreferences(draftPrefs);
+      setPrefsModalVisible(false);
+    } finally {
+      setSavingPrefs(false);
+    }
+  }, [draftPrefs, setAlertPreferences]);
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
@@ -115,13 +137,22 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
         subtitle={`${selectedCity.name}, ${selectedCity.state}`}
         onBackPress={() => navigation.goBack()}
         rightSlot={
-          <IconButton
-            icon="refresh-cw"
-            onPress={loadAlerts}
-            accessibilityLabel="Refresh alerts"
-            size="sm"
-            variant="surface"
-          />
+          <ButtonGroup>
+            <IconButton
+              icon="sliders"
+              onPress={openPreferencesSheet}
+              accessibilityLabel="Configure alert preferences"
+              size="sm"
+              variant="surface"
+            />
+            <IconButton
+              icon="refresh-cw"
+              onPress={loadAlerts}
+              accessibilityLabel="Refresh alerts"
+              size="sm"
+              variant="surface"
+            />
+          </ButtonGroup>
         }
       />
 
@@ -142,6 +173,29 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
             style={styles.tabChip}
           />
         </ButtonGroup>
+
+        <View style={styles.prefsSummaryRow}>
+          <Text style={styles.prefsSummaryText}>
+            Subscribed:{' '}
+            {
+              [
+                alertPreferences.heatwave,
+                alertPreferences.heavyRainfall,
+                alertPreferences.poorAqi,
+                alertPreferences.extremeUv,
+                alertPreferences.waterlogging,
+                alertPreferences.thunderstorm,
+              ].filter(Boolean).length
+            }
+            /6 alert categories • AQI threshold {alertPreferences.aqiThreshold}
+          </Text>
+          <ChoiceChip
+            label="Preferences"
+            leftIcon="sliders"
+            size="sm"
+            onPress={openPreferencesSheet}
+          />
+        </View>
 
         {telemetryMeta ? (
           <AppCard variant="tinted" style={styles.telemetryCard}>
@@ -251,6 +305,71 @@ export default function EnvironmentalAlertsScreen({ navigation }: Props) {
           })
         )}
       </View>
+
+      <BottomSheet
+        visible={prefsModalVisible}
+        onClose={() => setPrefsModalVisible(false)}
+        title="Alert Subscriptions"
+        subtitle="Sync environmental alert preferences across devices"
+      >
+        <Text style={styles.prefGroupLabel}>Alert Categories</Text>
+        <View style={styles.prefChipsWrap}>
+          {(
+            [
+              ['heatwave', 'Heatwave'],
+              ['heavyRainfall', 'Heavy Rainfall'],
+              ['poorAqi', 'Poor AQI'],
+              ['extremeUv', 'Extreme UV'],
+              ['waterlogging', 'Waterlogging'],
+              ['thunderstorm', 'Thunderstorm'],
+            ] as const
+          ).map(([key, label]) => (
+            <ChoiceChip
+              key={key}
+              label={label}
+              selected={draftPrefs[key]}
+              size="sm"
+              onPress={() =>
+                setDraftPrefs((prev) => ({ ...prev, [key]: !prev[key] }))
+              }
+            />
+          ))}
+        </View>
+
+        <Text style={styles.prefGroupLabel}>Poor AQI Alert Threshold</Text>
+        <View style={styles.prefChipsWrap}>
+          {[100, 150, 200, 300].map((threshold) => (
+            <ChoiceChip
+              key={threshold}
+              label={`AQI ≥ ${threshold}`}
+              selected={draftPrefs.aqiThreshold === threshold}
+              size="sm"
+              onPress={() =>
+                setDraftPrefs((prev) => ({ ...prev, aqiThreshold: threshold }))
+              }
+            />
+          ))}
+        </View>
+
+        <ButtonGroup>
+          <AppButton
+            label="Cancel"
+            variant="secondary"
+            size="md"
+            onPress={() => setPrefsModalVisible(false)}
+            disabled={savingPrefs}
+          />
+          <AppButton
+            label="Save Preferences"
+            loadingLabel="Saving..."
+            variant="primary"
+            size="md"
+            loading={savingPrefs}
+            disabled={savingPrefs}
+            onPress={handleSavePrefs}
+          />
+        </ButtonGroup>
+      </BottomSheet>
     </Screen>
   );
 }
@@ -342,5 +461,31 @@ const createStyles = (theme: ThemeTokens) =>
     metaText: {
       fontSize: 11,
       color: theme.colors.textTertiary,
+    },
+    prefsSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: theme.spacing.md,
+      gap: theme.spacing.sm,
+    },
+    prefsSummaryText: {
+      flex: 1,
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.textSecondary,
+    },
+    prefGroupLabel: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.textSecondary,
+      textTransform: 'uppercase',
+      marginBottom: theme.spacing.sm,
+      marginTop: theme.spacing.sm,
+    },
+    prefChipsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: theme.spacing.md,
     },
   });

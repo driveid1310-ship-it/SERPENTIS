@@ -12,6 +12,8 @@ import {
   getReportByIdRequest,
   getCommentsRequest,
   createCommentRequest,
+  deleteCommentRequest,
+  searchReportsRequest,
   updateReportRequest,
   deleteReportRequest,
   updateReportStatusModeratorRequest,
@@ -436,5 +438,42 @@ export async function toggleObservation(reportId: string): Promise<number> {
       throw error;
     }
     throw new ReportServiceError('An unexpected error occurred while toggling observation.');
+  }
+}
+
+export async function searchReports(query: string): Promise<Report[]> {
+  try {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return [];
+    }
+    const response = await searchReportsRequest(trimmed);
+    if (!response.success) {
+      throw new ReportServiceError(response.message);
+    }
+    return response.data.reports;
+  } catch (error) {
+    if (error instanceof ReportServiceError) {
+      throw error;
+    }
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to search reports. Please try again.'),
+    );
+  }
+}
+
+export async function deleteReportComment(commentId: string): Promise<void> {
+  try {
+    const response = await deleteCommentRequest(commentId);
+    if (!response.success) {
+      throw new ReportServiceError(response.message);
+    }
+  } catch (error) {
+    if (error instanceof ReportServiceError) {
+      throw error;
+    }
+    throw new ReportServiceError(
+      extractErrorMessage(error, 'Unable to delete comment. Please try again.'),
+    );
   }
 }

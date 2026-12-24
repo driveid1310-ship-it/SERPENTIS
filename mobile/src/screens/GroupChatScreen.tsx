@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 import Header from '../components/Header/Header';
+import AppButton from '../components/Button/AppButton';
 import IconButton from '../components/Button/IconButton';
 import AppIcon from '../components/Icon/AppIcon';
 import EmptyState from '../components/Feedback/EmptyState';
@@ -33,6 +34,9 @@ export default function GroupChatScreen({ navigation, route }: Props) {
 
   const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [text, setText] = useState('');
   const [socketConnected, setSocketConnected] = useState(false);
   const [socketNotice, setSocketNotice] = useState<string | null>(null);
@@ -50,6 +54,8 @@ export default function GroupChatScreen({ navigation, route }: Props) {
         const hist = await getGroupMessagesRequest(groupId, 1);
         if (isActive) {
           setMessages(hist);
+          setPage(1);
+          setHasMoreMessages(hist.length >= 50);
         }
 
         const socket = await initSocket();
@@ -77,7 +83,9 @@ export default function GroupChatScreen({ navigation, route }: Props) {
           };
 
           onNewMessage = (msg: GroupMessage) => {
-            setMessages((prev) => [msg, ...prev]);
+            setMessages((prev) =>
+              prev.some((m) => m._id === msg._id) ? prev : [msg, ...prev],
+            );
           };
 
           socket.on('connect', onConnect);
@@ -109,6 +117,26 @@ export default function GroupChatScreen({ navigation, route }: Props) {
       }
     };
   }, [groupId]);
+
+  const handleLoadOlder = useCallback(async () => {
+    if (loadingMore || !hasMoreMessages) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const older = await getGroupMessagesRequest(groupId, nextPage);
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m._id));
+        const uniqueOlder = older.filter((m) => !seen.has(m._id));
+        return [...prev, ...uniqueOlder];
+      });
+      setPage(nextPage);
+      setHasMoreMessages(older.length >= 50);
+    } catch {
+      setSocketNotice('Unable to load older messages right now.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [groupId, hasMoreMessages, loadingMore, page]);
 
   const handleSend = () => {
     if (!text.trim()) return;
@@ -248,6 +276,22 @@ export default function GroupChatScreen({ navigation, route }: Props) {
             renderItem={renderMessage}
             inverted
             contentContainerStyle={styles.listContent}
+            ListFooterComponent={
+              hasMoreMessages ? (
+                <View style={styles.loadOlderWrap}>
+                  <AppButton
+                    label="Load Older Messages"
+                    loadingLabel="Loading..."
+                    variant="outline"
+                    size="sm"
+                    fullWidth={false}
+                    loading={loadingMore}
+                    disabled={loadingMore}
+                    onPress={handleLoadOlder}
+                  />
+                </View>
+              ) : null
+            }
             ListEmptyComponent={
               <EmptyState
                 icon="message-square"
@@ -420,5 +464,9 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: theme.typography.fontSizes.xs,
       color: theme.colors.warning,
       flex: 1,
+    },
+    loadOlderWrap: {
+      alignItems: 'center',
+      paddingVertical: theme.spacing.sm,
     },
   });

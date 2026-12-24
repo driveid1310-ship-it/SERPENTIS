@@ -47,6 +47,8 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [selectedCategory, setSelectedCategory] =
     useState<PlaceCategory | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
   const [reviewedPlaceIds, setReviewedPlaceIds] = useState<Set<string>>(
     new Set(),
   );
@@ -61,7 +63,7 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
   const reviewSubmissionInProgress = useRef(false);
 
   const { status, places, errorMessage, refetch, favoritedPlaceIds, toggleFavorite } =
-    useHeritage(selectedCategory);
+    useHeritage(selectedCategory, activeSearch);
 
   useEffect(() => {
     let isActive = true;
@@ -148,6 +150,42 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
       />
 
       <View style={styles.contentWrap}>
+        <AppCard elevation="sm" style={styles.searchCard}>
+          <AppInput
+            placeholder="Search landmarks, forts, parks..."
+            value={searchText}
+            onChangeText={(val) => {
+              setSearchText(val);
+              if (!val.trim()) setActiveSearch('');
+            }}
+            onSubmitEditing={() => setActiveSearch(searchText.trim())}
+            returnKeyType="search"
+            leftIcon={<AppIcon name="search" size="sm" color={theme.colors.textSecondary} />}
+          />
+          <ButtonGroup>
+            <AppButton
+              label="Search Places"
+              variant="primary"
+              size="sm"
+              fullWidth={false}
+              onPress={() => setActiveSearch(searchText.trim())}
+              disabled={!searchText.trim()}
+            />
+            {activeSearch ? (
+              <AppButton
+                label="Clear"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={() => {
+                  setSearchText('');
+                  setActiveSearch('');
+                }}
+              />
+            ) : null}
+          </ButtonGroup>
+        </AppCard>
+
         <SectionHeader
           title="Filter by Category"
           actionLabel={selectedCategory ? 'Clear' : undefined}
@@ -363,6 +401,10 @@ export default function HeritageScreen({ navigation }: HeritageScreenProps) {
 const createStyles = (theme: ThemeTokens) =>
   StyleSheet.create({
     contentWrap: {
+      padding: theme.spacing.md,
+    },
+    searchCard: {
+      marginBottom: theme.spacing.md,
       padding: theme.spacing.md,
     },
     categoryGrid: {

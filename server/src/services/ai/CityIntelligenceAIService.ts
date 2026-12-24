@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import type {
+  AIAssistantHistoryTurn,
   AIAssistantRequest,
   AIAssistantResponse,
   AIImageAnalysisResult,
@@ -668,7 +669,20 @@ class DeterministicFallbackAIProvider implements AIProvider {
   async answerEnvironmentalQuestion(
     req: AIAssistantRequest,
   ): Promise<AIAssistantResponse> {
-    const q = req.question.toLowerCase();
+    const rawQ = req.question.toLowerCase();
+    const recentUserText = (req.history ?? [])
+      .filter((turn) => turn.role === 'user')
+      .slice(-2)
+      .map((turn) => turn.text.toLowerCase())
+      .join(' ');
+    const isFollowUp =
+      rawQ.includes('what about') ||
+      rawQ.includes('tomorrow') ||
+      rawQ.includes('later') ||
+      rawQ.includes('more') ||
+      rawQ.includes('why') ||
+      rawQ.includes('how about');
+    const q = isFollowUp && recentUserText ? `${rawQ} ${recentUserText}` : rawQ;
     const ctx = req.contextSnapshot as {
       weather?: WeatherDataResult;
       airQuality?: AirQualityDataResult;
@@ -832,6 +846,10 @@ class OpenAIProvider implements AIProvider {
         temperature: 0.2,
         messages: [
           { role: 'system', content: systemPrompt },
+          ...(req.history ?? []).slice(-8).map((turn) => ({
+            role: turn.role,
+            content: turn.text,
+          })),
           {
             role: 'user',
             content: `Location: ${req.location.name}, ${req.location.district}, ${req.location.state}\nQuestion: ${req.question}\nRetrieved Data:\n${JSON.stringify(req.contextSnapshot)}`,
@@ -943,7 +961,15 @@ class GeminiAIProvider implements AIProvider {
     }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    const prompt = `You are SERPENTIS City Intelligence Assistant. Answer concisely using ONLY the retrieved data below. Distinguish modeled estimates from official station measurements.\nLocation: ${req.location.name}, ${req.location.state}\nQuestion: ${req.question}\nData: ${JSON.stringify(req.contextSnapshot)}`;
+    const historySection =
+      req.history && req.history.length > 0
+        ? `\nRecent conversation:\n${req.history
+            .slice(-8)
+            .map((turn) => `${turn.role === 'user' ? 'User' : 'Assistant'}: ${turn.text}`)
+            .join('\n')}`
+        : '';
+
+    const prompt = `You are SERPENTIS City Intelligence Assistant. Answer concisely using ONLY the retrieved data below. Distinguish modeled estimates from official station measurements.\nLocation: ${req.location.name}, ${req.location.state}${historySection}\nQuestion: ${req.question}\nData: ${JSON.stringify(req.contextSnapshot)}`;
 
     let response: Response;
     try {
@@ -1079,6 +1105,7 @@ export class CityIntelligenceAIService {
     weather: WeatherDataResult | null,
     airQuality: AirQualityDataResult,
     alerts: IEnvironmentalAlert[],
+    history?: AIAssistantHistoryTurn[],
   ): Promise<AIAssistantResponse> {
     let waterloggingCount = 0;
     let topHotspotCategories: Array<{ category: string; count: number }> = [];
@@ -1146,12 +1173,14 @@ export class CityIntelligenceAIService {
         question,
         location,
         contextSnapshot,
+        history,
       });
     } catch {
       return this.fallback.answerEnvironmentalQuestion({
         question,
         location,
         contextSnapshot,
+        history,
       });
     }
   }

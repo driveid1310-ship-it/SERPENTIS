@@ -6,6 +6,7 @@ import {
   fetchReportById,
   fetchComments,
   postComment,
+  deleteReportComment,
   addUpvote,
   removeUpvote,
   toggleObservation as toggleObservationService,
@@ -26,6 +27,7 @@ export function useReportDetails(reportId: string) {
   const [commentError, setCommentError] = useState<string | null>(null);
   const [isUpdatingReport, setIsUpdatingReport] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
 
   const isUpvoted =
     user && report ? report.upvotes.includes(user.id) : false;
@@ -196,6 +198,26 @@ export function useReportDetails(reportId: string) {
     }
   }, [report, refreshUser]);
 
+  const removeComment = useCallback(
+    async (commentId: string): Promise<{ ok: boolean; error?: string }> => {
+      setCommentError(null);
+      setDeletingCommentId(commentId);
+      try {
+        await deleteReportComment(commentId);
+        setComments((prev) => prev.filter((c) => c._id !== commentId));
+        return { ok: true };
+      } catch (error) {
+        const msg =
+          error instanceof Error ? error.message : 'Unable to delete comment.';
+        setCommentError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setDeletingCommentId(null);
+      }
+    },
+    [],
+  );
+
   return {
     report,
     comments,
@@ -203,12 +225,14 @@ export function useReportDetails(reportId: string) {
     errorMessage,
     isPostingComment,
     commentError,
+    deletingCommentId,
     isUpdatingReport,
     actionError,
     isUpvoted,
     isObserved,
     retry: loadData,
     submitComment,
+    removeComment,
     toggleUpvote,
     toggleObservation,
     changeStatus,

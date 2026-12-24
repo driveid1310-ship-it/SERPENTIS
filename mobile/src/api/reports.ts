@@ -116,6 +116,28 @@ export async function createCommentRequest(
 
   return response.data;
 }
+
+export async function deleteCommentRequest(
+  commentId: string,
+): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.delete<ApiResponse<undefined>>(
+    `/comments/${commentId}`,
+  );
+
+  return response.data;
+}
+
+export async function searchReportsRequest(
+  query: string,
+): Promise<ApiResponse<{ reports: Report[]; count: number }>> {
+  const response = await axiosInstance.get<
+    ApiResponse<{ reports: Report[]; count: number }>
+  >('/reports/search', {
+    params: { query },
+  });
+
+  return response.data;
+}
 export type CityStats = { totalReports: number, pending: number, inProgress: number, resolved: number, verified: number, byCategory: {category: string, count: number}[] };
 export async function getCityStatsRequest(): Promise<ApiResponse<CityStats>> {
   const response = await axiosInstance.get<ApiResponse<CityStats>>('/reports/stats');

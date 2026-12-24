@@ -21,6 +21,19 @@ export async function getAllPublicServicesRequest(): Promise<
   return response.data;
 }
 
+export async function searchPublicServicesRequest(
+  query: string,
+): Promise<ApiResponse<PublicServicesData>> {
+  const response = await axiosInstance.get<ApiResponse<PublicServicesData>>(
+    '/public-services/search',
+    {
+      params: { query, limit: 25 },
+    },
+  );
+
+  return response.data;
+}
+
 export async function getPublicServicesByCategoryRequest(
   category: ServiceCategory,
 ): Promise<ApiResponse<PublicServicesData>> {

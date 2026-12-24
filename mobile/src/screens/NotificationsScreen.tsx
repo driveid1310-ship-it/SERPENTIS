@@ -6,6 +6,7 @@ import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
 import AppButton from '../components/Button/AppButton';
+import IconButton from '../components/Button/IconButton';
 import AppIcon, { type AppIconName } from '../components/Icon/AppIcon';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
 import EmptyState from '../components/Feedback/EmptyState';
@@ -62,8 +63,17 @@ export default function NotificationsScreen({
 }: NotificationsScreenProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { status, notifications, errorMessage, refetch, markAsRead, markAllAsRead } =
-    useNotifications();
+  const {
+    status,
+    notifications,
+    errorMessage,
+    actionError,
+    deletingId,
+    refetch,
+    markAsRead,
+    markAllAsRead,
+    deleteNotification,
+  } = useNotifications();
   const [permissionState, setPermissionState] =
     useState<NotificationPermissionState>('not-required');
 
@@ -84,12 +94,30 @@ export default function NotificationsScreen({
 
   const handleNotificationPress = useCallback(
     async (notification: Notification) => {
-      if (notification.isRead) {
-        return;
+      if (!notification.isRead) {
+        await markAsRead(notification._id);
       }
-      await markAsRead(notification._id);
+      const meta = notification.metadata;
+      const reportId =
+        meta && typeof meta.reportId === 'string' && meta.reportId.trim()
+          ? meta.reportId.trim()
+          : null;
+
+      if (notification.type === 'report') {
+        if (reportId) {
+          navigation.navigate('ReportDetails', { reportId });
+        } else {
+          navigation.navigate('ContributionHistory');
+        }
+      } else if (notification.type === 'badge') {
+        navigation.navigate('Badges');
+      } else if (notification.type === 'sos') {
+        navigation.navigate('SOS');
+      } else if (notification.type === 'environmental-alert') {
+        navigation.navigate('EnvironmentalAlerts');
+      }
     },
-    [markAsRead],
+    [markAsRead, navigation],
   );
 
   const handleMarkAllAsReadPress = useCallback(async () => {
@@ -162,6 +190,10 @@ export default function NotificationsScreen({
         </View>
       ) : null}
 
+      {status === 'success' && actionError ? (
+        <Text style={styles.actionErrorText}>{actionError}</Text>
+      ) : null}
+
       {status === 'success' ? (
         <View style={styles.listWrap}>
           {notifications.map((notification) => {
@@ -202,6 +234,16 @@ export default function NotificationsScreen({
                         {notification.title}
                       </Text>
                       {!notification.isRead ? <View style={styles.unreadDot} /> : null}
+                      <IconButton
+                        icon="trash-2"
+                        size="sm"
+                        variant="ghost"
+                        accessibilityLabel={`Delete notification: ${notification.title}`}
+                        disabled={deletingId === notification._id}
+                        onPress={() => {
+                          deleteNotification(notification._id);
+                        }}
+                      />
                     </View>
                     <Text style={styles.notificationMessage} numberOfLines={2}>
                       {notification.message}
@@ -298,5 +340,10 @@ const createStyles = (theme: ThemeTokens) =>
     notificationTime: {
       fontSize: 11,
       color: theme.colors.textTertiary,
+    },
+    actionErrorText: {
+      fontSize: theme.typography.fontSizes.xs,
+      color: theme.colors.error,
+      marginBottom: theme.spacing.sm,
     },
   });

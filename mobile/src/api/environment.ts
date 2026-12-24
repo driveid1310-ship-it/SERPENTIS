@@ -160,6 +160,7 @@ export async function askAssistantRequest(payload: {
   slug?: string;
   lat?: number;
   lon?: number;
+  history?: AssistantHistoryTurn[];
 }): Promise<
   ApiResponse<{
     location: EnvironmentalLocationContext;
@@ -207,5 +208,48 @@ export async function estimateCarbonFootprintRequest(payload: {
   lpgCylindersPerMonth?: number;
 }): Promise<ApiResponse<any>> {
   const res = await axiosInstance.post('/environment/carbon-estimate', payload);
+  return res.data;
+}
+
+export interface AssistantHistoryTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export async function analyzeEnvironmentalImageRequest(payload: {
+  imageUrl: string;
+  description?: string;
+}): Promise<ApiResponse<any>> {
+  const res = await axiosInstance.post('/environment/assistant/analyze-image', payload);
+  return res.data;
+}
+
+export interface UserEnvironmentalPreferences {
+  temperatureUnit: 'C' | 'F';
+  windSpeedUnit: 'kmh' | 'ms';
+  primaryLocationSlug: string;
+  locationConsentGranted?: boolean;
+  alertPreferences: {
+    heatwave: boolean;
+    heavyRainfall: boolean;
+    poorAqi: boolean;
+    extremeUv: boolean;
+    waterlogging: boolean;
+    thunderstorm: boolean;
+    aqiThreshold: number;
+  };
+}
+
+export async function getPreferencesRequest(): Promise<
+  ApiResponse<{ preferences: UserEnvironmentalPreferences }>
+> {
+  const res = await axiosInstance.get('/environment/preferences');
+  return res.data;
+}
+
+export async function updatePreferencesRequest(
+  payload: Partial<UserEnvironmentalPreferences>,
+): Promise<ApiResponse<{ preferences: UserEnvironmentalPreferences }>> {
+  const res = await axiosInstance.put('/environment/preferences', payload);
   return res.data;
 }

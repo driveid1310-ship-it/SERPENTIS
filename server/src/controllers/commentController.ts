@@ -63,6 +63,10 @@ export async function createComment(
           title: 'New Comment',
           message: 'Someone commented on your report.',
           type: 'report',
+          metadata: {
+            reportId: report._id.toString(),
+            commentId: comment._id.toString(),
+          },
         });
       } catch (e) {
         console.error('Failed to create notification', e);
@@ -142,7 +146,8 @@ export async function deleteComment(
       return;
     }
 
-    if (comment.user.toString() !== req.userId) {
+    const isStaff = req.userRole === 'moderator' || req.userRole === 'admin';
+    if (comment.user.toString() !== req.userId && !isStaff) {
       res.status(403).json({
         success: false,
         message: 'You are not authorized to delete this comment.',

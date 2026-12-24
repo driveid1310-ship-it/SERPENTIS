@@ -14,6 +14,7 @@ export interface UsePlacesOptions {
   location?: GeoJSONPoint | null;
   distanceMeters?: number;
   nearbyOnly?: boolean;
+  searchQuery?: string;
 }
 
 interface UsePlacesResult {
@@ -31,7 +32,9 @@ export function usePlaces(
     location = null,
     distanceMeters = NEARBY_REPORTS_RADIUS_METERS,
     nearbyOnly = false,
+    searchQuery = '',
   } = options;
+  const trimmedSearch = searchQuery.trim();
 
   const longitude = location?.coordinates?.[0];
   const latitude = location?.coordinates?.[1];
@@ -81,6 +84,7 @@ export function usePlaces(
 
     const request =
       nearbyOnly &&
+      !trimmedSearch &&
       typeof longitude === 'number' &&
       typeof latitude === 'number'
         ? fetchNearbyPublicServices(
@@ -89,7 +93,7 @@ export function usePlaces(
             distanceMeters,
             category,
           )
-        : fetchPublicServices(category);
+        : fetchPublicServices(category, trimmedSearch);
 
     request
       .then((result) => {
@@ -115,7 +119,7 @@ export function usePlaces(
     return () => {
       isActive = false;
     };
-  }, [category, distanceMeters, hasLocation, latitude, longitude, nearbyOnly, refetchIndex]);
+  }, [category, distanceMeters, hasLocation, latitude, longitude, nearbyOnly, refetchIndex, trimmedSearch]);
 
   const refetch = useCallback(() => {
     setRefetchIndex((previous) => previous + 1);

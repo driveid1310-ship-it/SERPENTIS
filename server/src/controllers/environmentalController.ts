@@ -504,12 +504,28 @@ export async function askAssistant(
       airQuality,
     });
 
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history = rawHistory
+      .filter(
+        (turn: any) =>
+          turn &&
+          (turn.role === 'user' || turn.role === 'assistant') &&
+          typeof turn.text === 'string' &&
+          turn.text.trim().length > 0,
+      )
+      .slice(-8)
+      .map((turn: { role: 'user' | 'assistant'; text: string }) => ({
+        role: turn.role,
+        text: turn.text.trim().slice(0, 400),
+      }));
+
     const response = await cityIntelligenceAIService.answerQuestion(
       question,
       location,
       weatherOutcome.weather,
       airQuality,
       alerts,
+      history,
     );
 
     res.status(200).json({
@@ -730,7 +746,26 @@ export async function updatePreferences(
       update.locationConsentGranted = body.locationConsentGranted;
     }
     if (body.alertPreferences && typeof body.alertPreferences === 'object') {
-      update.alertPreferences = body.alertPreferences;
+      const incoming = body.alertPreferences as Record<string, unknown>;
+      const alertBoolFields = [
+        'heatwave',
+        'heavyRainfall',
+        'poorAqi',
+        'extremeUv',
+        'waterlogging',
+        'thunderstorm',
+      ] as const;
+      for (const key of alertBoolFields) {
+        if (typeof incoming[key] === 'boolean') {
+          update[`alertPreferences.${key}`] = incoming[key];
+        }
+      }
+      if (typeof incoming.aqiThreshold === 'number' && Number.isFinite(incoming.aqiThreshold)) {
+        update['alertPreferences.aqiThreshold'] = Math.min(
+          450,
+          Math.max(50, Math.round(incoming.aqiThreshold)),
+        );
+      }
     }
     if (Array.isArray(body.savedLocations)) {
       update.savedLocations = body.savedLocations.slice(0, 10);

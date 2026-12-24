@@ -32,6 +32,7 @@ import { getUnifiedOverviewRequest } from '../api/environment';
 import type { UnifiedOverviewData } from '../types/environment';
 import { normalizeTrustScore } from '../types/user';
 import { ensureNotificationPermissionOnce } from '../utils/notificationPermission';
+import { formatWindSpeed } from '../utils/environmentalUnits';
 
 type HomeScreenProps = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
@@ -87,7 +88,7 @@ function formatRelativeTime(createdAt: string): string {
 export default function HomeScreen({ navigation }: HomeScreenProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { selectedCity, temperatureUnit } = useCity();
+  const { selectedCity, temperatureUnit, windSpeedUnit } = useCity();
   const [climateOverview, setClimateOverview] = useState<UnifiedOverviewData | null>(null);
   const [climateError, setClimateError] = useState<string | null>(null);
   const { user, refreshUser } = useAuth();
@@ -253,7 +254,12 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                   : '—'}
               </Text>
               <Text style={styles.climateStatSub} numberOfLines={1}>
-                {climateOverview?.weather.current.condition ?? 'Tap to view'}
+                {climateOverview?.weather?.current?.condition
+                  ? climateOverview.weather.current.windSpeedKmh !== undefined &&
+                    climateOverview.weather.current.windSpeedKmh !== null
+                    ? `${climateOverview.weather.current.condition} • ${formatWindSpeed(climateOverview.weather.current.windSpeedKmh, windSpeedUnit)}`
+                    : climateOverview.weather.current.condition
+                  : 'Tap to view'}
               </Text>
             </Pressable>
 

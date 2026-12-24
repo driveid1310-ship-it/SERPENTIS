@@ -25,3 +25,13 @@ export async function createSosAlertRequest(
 
   return response.data;
 }
+
+export async function resolveSosAlertRequest(
+  id: string,
+): Promise<ApiResponse<{ sos: SOSAlert }>> {
+  const response = await axiosInstance.patch<ApiResponse<{ sos: SOSAlert }>>(
+    `/sos/${id}`,
+  );
+
+  return response.data;
+}

@@ -24,6 +24,7 @@ import ErrorState from '../components/Feedback/ErrorState';
 import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
+import { useAuth } from '../hooks/useAuth';
 import { useSos } from '../hooks/useSos';
 import { useLocation } from '../hooks/useLocation';
 import { createSosAlert } from '../services/sosService';
@@ -121,6 +122,8 @@ function formatRelativeTime(createdAt: string): string {
 export default function SosScreen({ navigation }: SosScreenProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const { user } = useAuth();
+  const isStaff = user?.role === 'moderator' || user?.role === 'admin';
   const [emergencyType, setEmergencyType] = useState<SOSType>('other');
   const [message, setMessage] = useState('Emergency assistance requested.');
   const [sendError, setSendError] = useState<string | null>(null);
@@ -135,7 +138,10 @@ export default function SosScreen({ navigation }: SosScreenProps) {
     status: activeAlertsStatus,
     alerts: activeAlerts,
     errorMessage: activeAlertsErrorMessage,
+    actionError: resolveAlertError,
+    resolvingId,
     refetch: refetchActiveAlerts,
+    resolveAlert,
   } = useSos();
   const {
     location,
@@ -311,6 +317,10 @@ export default function SosScreen({ navigation }: SosScreenProps) {
           />
         ) : null}
 
+        {activeAlertsStatus === 'success' && resolveAlertError ? (
+          <Text style={styles.sendErrorText}>{resolveAlertError}</Text>
+        ) : null}
+
         {activeAlertsStatus === 'success'
           ? activeAlerts.map((alert: SOSAlert) => (
               <AppCard key={alert._id} elevation="sm" style={styles.alertCard}>
@@ -327,6 +337,25 @@ export default function SosScreen({ navigation }: SosScreenProps) {
                 <Text style={styles.alertMessage} numberOfLines={2}>
                   {alert.message}
                 </Text>
+                {isStaff ? (
+                  <View style={styles.resolveRow}>
+                    <AppButton
+                      label="Mark Resolved"
+                      loadingLabel="Resolving..."
+                      variant="secondary"
+                      size="sm"
+                      fullWidth={false}
+                      loading={resolvingId === alert._id}
+                      disabled={resolvingId === alert._id}
+                      leftIcon={
+                        <AppIcon name="check" size="xs" color={theme.colors.primary} />
+                      }
+                      onPress={() => {
+                        resolveAlert(alert._id);
+                      }}
+                    />
+                  </View>
+                ) : null}
               </AppCard>
             ))
           : null}
@@ -544,6 +573,10 @@ const createStyles = (theme: ThemeTokens) =>
       fontSize: theme.typography.fontSizes.sm,
       color: theme.colors.textSecondary,
       lineHeight: 19,
+    },
+    resolveRow: {
+      marginTop: theme.spacing.sm,
+      alignItems: 'flex-start',
     },
     cardSpacing: {
       marginBottom: theme.spacing.sm,

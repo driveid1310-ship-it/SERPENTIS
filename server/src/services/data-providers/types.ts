@@ -184,10 +184,16 @@ export interface AlertProvider {
   fetchAlerts(location: LocationContext): Promise<ProviderAlertItem[]>;
 }
 
+export interface AIAssistantHistoryTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface AIAssistantRequest {
   question: string;
   location: LocationContext;
   contextSnapshot: Record<string, unknown>;
+  history?: AIAssistantHistoryTurn[] | undefined;
 }
 
 export interface AIAssistantResponse {

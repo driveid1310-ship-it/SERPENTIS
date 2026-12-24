@@ -5,18 +5,23 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import Screen from '../components/Screen/Screen';
 import Header from '../components/Header/Header';
 import AppCard from '../components/Card/AppCard';
+import AppButton from '../components/Button/AppButton';
+import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
 import IconButton from '../components/Button/IconButton';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import { ButtonGroup } from '../components/Button/ButtonGroup';
-import { SectionHeader } from '../components/Status/StatusIndicator';
+import { SectionHeader, StatusBadge } from '../components/Status/StatusIndicator';
 import WeatherAttributionLink from '../components/Status/WeatherAttributionLink';
 import { SkeletonList } from '../components/Feedback/SkeletonLoader';
+import EmptyState from '../components/Feedback/EmptyState';
 import ErrorState from '../components/Feedback/ErrorState';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
 import { useCity } from '../context/CityContext';
 import { getCityStatsRequest } from '../api/reports';
+import { searchReports, ReportServiceError } from '../services/reportService';
+import type { Report } from '../types/report';
 import { getUnifiedOverviewRequest } from '../api/environment';
 import type { UnifiedOverviewData } from '../types/environment';
 
@@ -38,6 +43,37 @@ export default function DashboardScreen({ navigation }: Props) {
   const [overview, setOverview] = useState<UnifiedOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reportSearchText, setReportSearchText] = useState('');
+  const [searchingReports, setSearchingReports] = useState(false);
+  const [reportSearchResults, setReportSearchResults] = useState<Report[]>([]);
+  const [hasSearchedReports, setHasSearchedReports] = useState(false);
+  const [reportSearchError, setReportSearchError] = useState<string | null>(null);
+
+  const handleSearchReports = useCallback(async () => {
+    const trimmed = reportSearchText.trim();
+    if (!trimmed) {
+      setHasSearchedReports(false);
+      setReportSearchResults([]);
+      setReportSearchError(null);
+      return;
+    }
+    setSearchingReports(true);
+    setReportSearchError(null);
+    setHasSearchedReports(true);
+    try {
+      const results = await searchReports(trimmed);
+      setReportSearchResults(results);
+    } catch (err) {
+      setReportSearchResults([]);
+      setReportSearchError(
+        err instanceof ReportServiceError
+          ? err.message
+          : 'Unable to search civic reports right now.',
+      );
+    } finally {
+      setSearchingReports(false);
+    }
+  }, [reportSearchText]);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -310,6 +346,95 @@ export default function DashboardScreen({ navigation }: Props) {
                     <Text style={styles.emptyCategory}>No reports available.</Text>
                   )}
                 </AppCard>
+                <SectionHeader
+                  title="Search Civic Reports"
+                  subtitle="Find submitted issues by keyword or category"
+                  style={styles.sectionSpacing}
+                />
+                <AppCard style={styles.categoryCard}>
+                  <AppInput
+                    placeholder="Search reports (e.g., drainage, pothole, smoke)..."
+                    value={reportSearchText}
+                    onChangeText={(val) => {
+                      setReportSearchText(val);
+                      if (!val.trim()) {
+                        setHasSearchedReports(false);
+                        setReportSearchResults([]);
+                        setReportSearchError(null);
+                      }
+                    }}
+                    onSubmitEditing={handleSearchReports}
+                    returnKeyType="search"
+                    leftIcon={
+                      <AppIcon name="search" size="sm" color={theme.colors.textSecondary} />
+                    }
+                  />
+                  <ButtonGroup>
+                    <AppButton
+                      label="Search Reports"
+                      loadingLabel="Searching..."
+                      variant="primary"
+                      size="sm"
+                      fullWidth={false}
+                      loading={searchingReports}
+                      disabled={searchingReports || !reportSearchText.trim()}
+                      onPress={handleSearchReports}
+                    />
+                    {hasSearchedReports ? (
+                      <AppButton
+                        label="Clear"
+                        variant="secondary"
+                        size="sm"
+                        fullWidth={false}
+                        onPress={() => {
+                          setReportSearchText('');
+                          setHasSearchedReports(false);
+                          setReportSearchResults([]);
+                          setReportSearchError(null);
+                        }}
+                      />
+                    ) : null}
+                  </ButtonGroup>
+
+                  {reportSearchError ? (
+                    <Text style={styles.searchErrorText}>{reportSearchError}</Text>
+                  ) : null}
+
+                  {hasSearchedReports && !searchingReports && !reportSearchError ? (
+                    reportSearchResults.length === 0 ? (
+                      <EmptyState
+                        icon="file-text"
+                        title="No matching reports"
+                        description="Try another civic keyword or category."
+                      />
+                    ) : (
+                      <View style={styles.searchResultsWrap}>
+                        {reportSearchResults.slice(0, 10).map((rep) => (
+                          <AppCard
+                            key={rep._id}
+                            elevation="sm"
+                            style={styles.searchResultCard}
+                            onPress={() =>
+                              navigation.navigate('ReportDetails', { reportId: rep._id })
+                            }
+                          >
+                            <View style={styles.searchResultRow}>
+                              <View style={styles.searchResultTextWrap}>
+                                <Text style={styles.searchResultTitle} numberOfLines={1}>
+                                  {rep.title}
+                                </Text>
+                                <Text style={styles.searchResultMeta}>
+                                  {rep.category.replace('-', ' ')} • {rep.status}
+                                </Text>
+                              </View>
+                              <StatusBadge label={rep.status.toUpperCase()} tone="info" />
+                            </View>
+                          </AppCard>
+                        ))}
+                      </View>
+                    )
+                  ) : null}
+                </AppCard>
               </>
             ) : null}
           </>
@@ -411,5 +536,37 @@ const createStyles = (theme: ThemeTokens) =>
       textAlign: 'center',
       color: theme.colors.textSecondary,
       paddingVertical: theme.spacing.md,
+    },
+    searchErrorText: {
+      marginTop: theme.spacing.sm,
+      color: theme.colors.error,
+      fontSize: theme.typography.fontSizes.xs,
+    },
+    searchResultsWrap: {
+      marginTop: theme.spacing.md,
+      gap: theme.spacing.sm,
+    },
+    searchResultCard: {
+      padding: theme.spacing.sm,
+    },
+    searchResultRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: theme.spacing.sm,
+    },
+    searchResultTextWrap: {
+      flex: 1,
+    },
+    searchResultTitle: {
+      fontSize: theme.typography.fontSizes.sm,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+    },
+    searchResultMeta: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      textTransform: 'capitalize',
+      marginTop: 2,
     },
   });

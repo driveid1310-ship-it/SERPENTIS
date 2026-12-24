@@ -3,6 +3,10 @@ import {
   loginRequest,
   registerRequest,
   getCurrentUserRequest,
+  logoutRequest,
+  changePasswordRequest,
+  exportMyDataRequest,
+  deleteMyAccountRequest,
   requestPasswordResetRequest,
   verifyPasswordResetOtpRequest,
   resetPasswordRequest,
@@ -168,6 +172,70 @@ export async function resetPassword(
     }
     throw new AuthServiceError(
       extractErrorMessage(error, 'Unable to reset your password.'),
+    );
+  }
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await logoutRequest();
+  } catch {
+    // Server revocation is best-effort during client sign-out
+  }
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<AuthData> {
+  try {
+    const response = await changePasswordRequest({ currentPassword, newPassword });
+    if (!response.success) {
+      throw new AuthServiceError(response.message);
+    }
+    return response.data;
+  } catch (error) {
+    if (error instanceof AuthServiceError) {
+      throw error;
+    }
+    throw new AuthServiceError(
+      extractErrorMessage(error, 'Unable to update your password.'),
+    );
+  }
+}
+
+export async function exportUserData(): Promise<Record<string, unknown>> {
+  try {
+    const response = await exportMyDataRequest();
+    if (!response.success) {
+      throw new AuthServiceError(response.message);
+    }
+    return response.data;
+  } catch (error) {
+    if (error instanceof AuthServiceError) {
+      throw error;
+    }
+    throw new AuthServiceError(
+      extractErrorMessage(error, 'Unable to export your account data.'),
+    );
+  }
+}
+
+export async function deleteAccount(password: string): Promise<void> {
+  try {
+    const response = await deleteMyAccountRequest({
+      password,
+      confirmation: 'DELETE',
+    });
+    if (!response.success) {
+      throw new AuthServiceError(response.message);
+    }
+  } catch (error) {
+    if (error instanceof AuthServiceError) {
+      throw error;
+    }
+    throw new AuthServiceError(
+      extractErrorMessage(error, 'Unable to delete your account.'),
     );
   }
 }

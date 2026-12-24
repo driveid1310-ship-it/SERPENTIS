@@ -19,7 +19,11 @@ interface UseHeritageResult {
   toggleFavorite: (place: Place) => Promise<void>;
 }
 
-export function useHeritage(category: PlaceCategory | null): UseHeritageResult {
+export function useHeritage(
+  category: PlaceCategory | null,
+  searchQuery = '',
+): UseHeritageResult {
+  const trimmedSearch = searchQuery.trim();
   const [status, setStatus] = useState<HeritageStatus>('loading');
   const [places, setPlaces] = useState<Place[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -37,7 +41,7 @@ export function useHeritage(category: PlaceCategory | null): UseHeritageResult {
     setStatus('loading');
     setErrorMessage(null);
 
-    fetchHeritagePlaces(category)
+    fetchHeritagePlaces(category, trimmedSearch)
       .then((result) => {
         if (!isActive) {
           return;
@@ -61,7 +65,7 @@ export function useHeritage(category: PlaceCategory | null): UseHeritageResult {
     return () => {
       isActive = false;
     };
-  }, [category, refetchIndex]);
+  }, [category, refetchIndex, trimmedSearch]);
 
   // Favorited state is independent of category filtering, so it's fetched
   // once rather than re-fetched on every category change. A failure here

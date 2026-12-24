@@ -10,9 +10,9 @@ interface AppProviderProps {
 export default function AppProvider({ children }: AppProviderProps) {
   return (
     <ThemeProvider>
-      <CityProvider>
-        <AuthProvider>{children}</AuthProvider>
-      </CityProvider>
+      <AuthProvider>
+        <CityProvider>{children}</CityProvider>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

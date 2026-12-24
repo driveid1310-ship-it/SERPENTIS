@@ -139,6 +139,9 @@ export async function updateUserBadges(userId: string) {
       title: 'Badge Unlocked!',
       message: `Congratulations! You earned the "${badge}" badge.`,
       type: 'badge',
+      metadata: {
+        badgeName: badge,
+      },
     });
   }
 
