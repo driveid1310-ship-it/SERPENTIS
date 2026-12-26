@@ -1,6 +1,7 @@
 import { Server as HttpServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { GroupMember } from './models/GroupMember.js';
 import { GroupMessage } from './models/GroupMessage.js';
 import Report from './models/Report.js';
@@ -56,28 +57,37 @@ export function setupSocket(httpServer: HttpServer) {
 
     // Join a group room
     socket.on('joinGroup', async (groupId: string) => {
-      // Authorize
-      const isMember = await GroupMember.exists({ group: groupId, user: user._id });
-      if (isMember) {
-        socket.join(groupId);
-        console.log(`User ${user.fullName} joined group ${groupId}`);
-      } else {
+      try {
+        if (!groupId || typeof groupId !== 'string' || !mongoose.Types.ObjectId.isValid(groupId)) {
+          socket.emit('error', 'Not authorized to join this group chat');
+          return;
+        }
+        const isMember = await GroupMember.exists({ group: groupId, user: user._id });
+        if (isMember) {
+          socket.join(groupId);
+          console.log(`User ${user.fullName} joined group ${groupId}`);
+        } else {
+          socket.emit('error', 'Not authorized to join this group chat');
+        }
+      } catch {
         socket.emit('error', 'Not authorized to join this group chat');
       }
     });
 
     // Leave a group room
     socket.on('leaveGroup', (groupId: string) => {
-      socket.leave(groupId);
+      if (typeof groupId === 'string' && groupId) {
+        socket.leave(groupId);
+      }
     });
 
     // Send a message (optionally with a shared report reference)
     socket.on('sendMessage', async (data: { groupId: string; text: string; sharedReport?: string }, callback?: (res: any) => void) => {
       try {
-        const { groupId, text, sharedReport } = data;
-        const hasText = text && text.trim() !== '';
-        if (!groupId || (!hasText && !sharedReport)) {
-           if (callback) callback({ success: false, error: 'Empty message' });
+        const { groupId, text, sharedReport } = data ?? {};
+        const hasText = typeof text === 'string' && text.trim() !== '';
+        if (!groupId || typeof groupId !== 'string' || !mongoose.Types.ObjectId.isValid(groupId) || (!hasText && !sharedReport)) {
+           if (callback) callback({ success: false, error: 'Invalid or empty message' });
            return;
         }
 

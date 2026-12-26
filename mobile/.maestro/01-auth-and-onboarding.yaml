@@ -1,0 +1,36 @@
+appId: com.serpentis.app
+name: Auth Screen, Validation, and Account Navigation Smoke Test
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Welcome Back"
+    timeout: 15000
+
+# Verify Forgot Password navigation and return
+- tapOn: "Forgot Password"
+- assertVisible: "Reset Password"
+- back
+
+# Verify Create Account navigation and return
+- tapOn: "Create Account"
+- assertVisible: "Create Account"
+- assertVisible: "Full Name"
+- back
+
+# Verify optional test-account login when MAESTRO_EMAIL & MAESTRO_PASSWORD are set
+- runFlow:
+    when:
+      true: ${MAESTRO_EMAIL != null && MAESTRO_PASSWORD != null}
+    commands:
+      - tapOn: "you@example.com"
+      - inputText: ${MAESTRO_EMAIL}
+      - tapOn: "Enter your password"
+      - inputText: ${MAESTRO_PASSWORD}
+      - hideKeyboard
+      - tapOn: "Sign In"
+      - extendedWaitUntil:
+          visible: "WEATHER"
+          timeout: 20000
+      - assertVisible: "CPCB AQI"
+      - assertVisible: "ENV SCORE"
