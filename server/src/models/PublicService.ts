@@ -153,6 +153,16 @@ publicServiceSchema.index({
 
 publicServiceSchema.index({
   category: 1,
+  location: "2dsphere",
+});
+
+publicServiceSchema.index({
+  isEmergency: 1,
+  location: "2dsphere",
+});
+
+publicServiceSchema.index({
+  category: 1,
 });
 
 publicServiceSchema.index({

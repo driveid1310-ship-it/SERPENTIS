@@ -21,6 +21,13 @@ export interface AlertEvaluationInput {
   recentWaterloggingCount?: number | undefined;
 }
 
+const ALERT_SEVERITY_RANK: Record<AlertSeverity, number> = {
+  advisory: 0,
+  moderate: 1,
+  severe: 2,
+  extreme: 3,
+};
+
 export class EnvironmentalAlertService {
   /**
    * Evaluates live environmental observations & forecasts against Indian
@@ -248,12 +255,11 @@ export class EnvironmentalAlertService {
           createdAt: { $gte: yesterday },
           status: { $ne: 'resolved' },
           location: {
-            $near: {
-              $geometry: {
-                type: 'Point',
-                coordinates: [input.location.longitude, input.location.latitude],
-              },
-              $maxDistance: 15000,
+            $geoWithin: {
+              $centerSphere: [
+                [input.location.longitude, input.location.latitude],
+                15 / 6378.1,
+              ],
             },
           },
         });
@@ -299,8 +305,21 @@ export class EnvironmentalAlertService {
             metricsSnapshot: item.metricsSnapshot,
           });
 
-          // Deliver in-app notifications once per unique alert fingerprint (duplicate suppressed)
+          // Deliver in-app + push notifications once per unique alert fingerprint (duplicate suppressed)
           await this.notifySubscribedUsers(created).catch(() => {});
+        } else if (
+          ALERT_SEVERITY_RANK[item.severity] >
+          (ALERT_SEVERITY_RANK[existing.severity] ?? -1)
+        ) {
+          existing.severity = item.severity;
+          existing.title = item.title;
+          existing.description = item.description;
+          existing.precautions = item.precautions;
+          existing.metricsSnapshot = item.metricsSnapshot;
+          existing.expiresAt = new Date(item.expiresAt);
+          existing.isActive = true;
+          const escalated = await existing.save();
+          await this.notifySubscribedUsers(escalated).catch(() => {});
         }
       } catch {
         // Ignore duplicate race errors (unique fingerprint index)
