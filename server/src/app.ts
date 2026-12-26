@@ -13,12 +13,13 @@ import placeRoutes from './routes/placeRoutes.js';
 import publicServiceRoutes from './routes/publicServiceRoutes.js';
 import groupRoutes from './routes/groupRoutes.js';
 import environmentalRoutes from './routes/environmentalRoutes.js';
-import { errorMiddleware, notFoundHandler } from './middleware/errorMiddleware.js';
+import { errorMiddleware, getErrorMonitoringStatus, notFoundHandler } from './middleware/errorMiddleware.js';
 import { requestLoggerMiddleware } from './middleware/requestLogger.js';
 import {
   createRateLimiter,
   parseTrustProxySetting,
 } from './middleware/rateLimitMiddleware.js';
+import { getDatabaseHealthSummary } from './config/database.js';
 import { getCorsOrigins } from './config/envValidation.js';
 import { isCloudinaryConfigured } from './config/cloudinary.js';
 import { getEmailConfigurationStatus } from './services/emailService.js';
@@ -47,6 +48,11 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 app.use(requestLoggerMiddleware);
@@ -144,17 +150,15 @@ app.use('/api/groups', groupsLimiter, groupsWriteLimiter, groupRoutes);
 app.use('/api/environment', environmentalRoutes);
 
 app.get('/health', (_req: Request, res: Response) => {
-  const dbStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
-  const readyState = mongoose.connection.readyState;
+  const dbHealth = getDatabaseHealthSummary();
 
   res.status(200).json({
     success: true,
     service: 'SERPENTIS API',
     status: 'ok',
     timestamp: new Date().toISOString(),
-    database: {
-      state: dbStates[readyState] ?? 'unknown',
-    },
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: dbHealth,
     providers: {
       weather: weatherService.getProviderStatus(),
       airQuality: airQualityService.getProviderStatus(),
@@ -166,23 +170,25 @@ app.get('/health', (_req: Request, res: Response) => {
       email: getEmailConfigurationStatus(),
       push: fcmPushService.getConfigurationStatus(),
     },
+    operations: {
+      errorMonitoring: getErrorMonitoringStatus(),
+      rateLimitStore: 'in-memory',
+      cacheStore: 'in-memory',
+    },
     cache: environmentalCache.getStats(),
   });
 });
 
 app.get('/ready', (_req: Request, res: Response) => {
-  const dbStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
-  const readyState = mongoose.connection.readyState;
-  const isReady = readyState === 1;
+  const dbHealth = getDatabaseHealthSummary();
+  const isReady = mongoose.connection.readyState === 1;
 
   res.status(isReady ? 200 : 503).json({
     success: isReady,
     service: 'SERPENTIS API',
     status: isReady ? 'ready' : 'not_ready',
     timestamp: new Date().toISOString(),
-    database: {
-      state: dbStates[readyState] ?? 'unknown',
-    },
+    database: dbHealth,
   });
 });
 
