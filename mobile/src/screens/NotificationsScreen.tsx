@@ -21,6 +21,10 @@ import {
   requestNotificationPermission,
   type NotificationPermissionState,
 } from '../utils/notificationPermission';
+import {
+  syncDevicePushRegistration,
+  type PushSyncOutcome,
+} from '../services/pushNotificationService';
 
 type NotificationsScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -76,16 +80,25 @@ export default function NotificationsScreen({
   } = useNotifications();
   const [permissionState, setPermissionState] =
     useState<NotificationPermissionState>('not-required');
+  const [pushStatus, setPushStatus] = useState<PushSyncOutcome | null>(null);
 
   useEffect(() => {
     getNotificationPermissionStatus()
       .then(setPermissionState)
+      .catch(() => undefined);
+    syncDevicePushRegistration({ promptPermission: false })
+      .then(setPushStatus)
       .catch(() => undefined);
   }, []);
 
   const handleEnableNotificationsPress = useCallback(async () => {
     const nextState = await requestNotificationPermission();
     setPermissionState(nextState);
+    if (nextState === 'granted') {
+      syncDevicePushRegistration({ promptPermission: false })
+        .then(setPushStatus)
+        .catch(() => undefined);
+    }
   }, []);
 
   const handleBackPress = useCallback(() => {
@@ -155,6 +168,22 @@ export default function NotificationsScreen({
         </AppCard>
       ) : null}
 
+      {permissionState !== 'denied' && pushStatus ? (
+        <AppCard elevation="sm" style={styles.pushStatusCard}>
+          <Text style={styles.pushStatusTitle}>
+            {pushStatus.status === 'registered'
+              ? `Remote Push Active (...${pushStatus.tokenSuffix ?? ''})`
+              : 'In-App Notification Inbox Active'}
+          </Text>
+          <Text style={styles.pushStatusMessage}>
+            {pushStatus.status === 'registered'
+              ? 'Emergency SOS and severe environmental alerts deliver via FCM.'
+              : pushStatus.reason ??
+                'Background push delivery awaits Firebase google-services configuration.'}
+          </Text>
+        </AppCard>
+      ) : null}
+
       {status === 'success' ? (
         <SectionHeader
           title="Recent Activity"
@@ -192,6 +221,22 @@ export default function NotificationsScreen({
 
       {status === 'success' && actionError ? (
         <Text style={styles.actionErrorText}>{actionError}</Text>
+      ) : null}
+
+      {permissionState !== 'denied' && pushStatus ? (
+        <AppCard elevation="sm" style={styles.pushStatusCard}>
+          <Text style={styles.pushStatusTitle}>
+            {pushStatus.status === 'registered'
+              ? `Remote Push Active (...${pushStatus.tokenSuffix ?? ''})`
+              : 'In-App Notification Inbox Active'}
+          </Text>
+          <Text style={styles.pushStatusMessage}>
+            {pushStatus.status === 'registered'
+              ? 'Emergency SOS and severe environmental alerts deliver via FCM.'
+              : pushStatus.reason ??
+                'Background push delivery awaits Firebase google-services configuration.'}
+          </Text>
+        </AppCard>
       ) : null}
 
       {status === 'success' ? (
@@ -280,6 +325,21 @@ const createStyles = (theme: ThemeTokens) =>
       color: theme.colors.textSecondary,
       marginBottom: theme.spacing.md,
       lineHeight: 18,
+    },
+    pushStatusCard: {
+      marginTop: theme.spacing.md,
+      padding: theme.spacing.md,
+    },
+    pushStatusTitle: {
+      fontSize: theme.typography.fontSizes.xs,
+      fontWeight: theme.typography.fontWeights.bold,
+      color: theme.colors.text,
+      marginBottom: 2,
+    },
+    pushStatusMessage: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      lineHeight: 16,
     },
     sectionHeader: {
       marginTop: theme.spacing.lg,

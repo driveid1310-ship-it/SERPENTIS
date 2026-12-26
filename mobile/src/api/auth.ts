@@ -73,8 +73,13 @@ export async function getCurrentUserRequest(): Promise<ApiResponse<{ user: User 
   return response.data;
 }
 
-export async function logoutRequest(): Promise<ApiResponse<undefined>> {
-  const response = await axiosInstance.post<ApiResponse<undefined>>('/auth/logout');
+export async function logoutRequest(
+  deviceToken?: string,
+): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.post<ApiResponse<undefined>>(
+    '/auth/logout',
+    deviceToken ? { deviceToken } : undefined,
+  );
   return response.data;
 }
 

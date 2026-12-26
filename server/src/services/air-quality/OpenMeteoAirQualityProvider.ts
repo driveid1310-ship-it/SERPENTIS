@@ -4,6 +4,7 @@ import type {
   AirQualityProvider,
   LocationContext,
 } from '../data-providers/types.js';
+import { WeatherProviderError } from '../data-providers/OpenMeteoWeatherProvider.js';
 import { calculateCpcbNaqi } from './CpcbAqiCalculator.js';
 import { isReadingStale } from '../environmental/EnvironmentalValidationService.js';
 
@@ -45,7 +46,7 @@ export class OpenMeteoAirQualityProvider implements AirQualityProvider {
     });
 
     const url = `${this.getBaseUrl()}/air-quality?${params.toString()}`;
-    let lastError: unknown;
+    let lastError: WeatherProviderError | undefined;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -54,18 +55,75 @@ export class OpenMeteoAirQualityProvider implements AirQualityProvider {
           signal: AbortSignal.timeout(10000),
         });
         if (!res.ok) {
-          throw new Error(`Open-Meteo AQ HTTP ${res.status}`);
+          const category =
+            res.status === 429
+              ? 'rate_limited'
+              : res.status === 401 || res.status === 403
+                ? 'auth'
+                : 'upstream_http';
+          const err = new WeatherProviderError({
+            provider: this.name,
+            category,
+            statusCode: res.status,
+            message: `Open-Meteo AQ HTTP ${res.status}`,
+            retryable: res.status === 429 || res.status >= 500,
+          });
+          lastError = err;
+          if (!err.retryable) throw err;
+          continue;
         }
-        const data = (await res.json()) as Record<string, any>;
+        let data: Record<string, any>;
+        try {
+          data = (await res.json()) as Record<string, any>;
+        } catch {
+          throw new WeatherProviderError({
+            provider: this.name,
+            category: 'invalid_response',
+            message: 'Open-Meteo AQ returned non-JSON content.',
+            retryable: false,
+          });
+        }
+        if (!data || typeof data !== 'object' || data.error === true || !data.current) {
+          throw new WeatherProviderError({
+            provider: this.name,
+            category: 'invalid_response',
+            message:
+              typeof data?.reason === 'string'
+                ? `Open-Meteo AQ error: ${data.reason}`
+                : 'Open-Meteo AQ returned incomplete data.',
+            retryable: false,
+          });
+        }
         return this.mapResponse(location, data);
       } catch (err) {
-        lastError = err;
+        if (err instanceof WeatherProviderError) {
+          lastError = err;
+          if (!err.retryable) throw err;
+        } else {
+          const isTimeout =
+            err instanceof Error &&
+            (err.name === 'TimeoutError' || err.name === 'AbortError');
+          lastError = new WeatherProviderError({
+            provider: this.name,
+            category: isTimeout ? 'timeout' : 'network',
+            message: isTimeout
+              ? 'Open-Meteo AQ request timed out.'
+              : 'Open-Meteo AQ network request failed.',
+            retryable: true,
+          });
+        }
       }
     }
 
-    throw lastError instanceof Error
-      ? lastError
-      : new Error('Open-Meteo Air Quality fetch failed.');
+    throw (
+      lastError ??
+      new WeatherProviderError({
+        provider: this.name,
+        category: 'network',
+        message: 'Open-Meteo Air Quality fetch failed.',
+        retryable: true,
+      })
+    );
   }
 
   private mapResponse(

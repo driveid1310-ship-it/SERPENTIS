@@ -65,7 +65,7 @@ export interface WeatherResponseWithUnits extends WeatherDataResult {
   display: {
     temperature: number;
     feelsLike: number;
-    windSpeed: number;
+    windSpeed: number | null;
     temperatureUnitLabel: '°C' | '°F';
     windSpeedUnitLabel: 'km/h' | 'm/s';
   };
@@ -535,9 +535,11 @@ export class WeatherService {
             ? celsiusToFahrenheit(data.current.feelsLikeC)
             : data.current.feelsLikeC,
         windSpeed:
-          windUnit === 'ms'
-            ? kmhToMs(data.current.windSpeedKmh)
-            : data.current.windSpeedKmh,
+          data.current.windSpeedKmh === null
+            ? null
+            : windUnit === 'ms'
+              ? kmhToMs(data.current.windSpeedKmh)
+              : data.current.windSpeedKmh,
         temperatureUnitLabel: tempUnit === 'F' ? '°F' : '°C',
         windSpeedUnitLabel: windUnit === 'ms' ? 'm/s' : 'km/h',
       },

@@ -176,9 +176,9 @@ export async function resetPassword(
   }
 }
 
-export async function logoutSession(): Promise<void> {
+export async function logoutSession(deviceToken?: string): Promise<void> {
   try {
-    await logoutRequest();
+    await logoutRequest(deviceToken);
   } catch {
     // Server revocation is best-effort during client sign-out
   }

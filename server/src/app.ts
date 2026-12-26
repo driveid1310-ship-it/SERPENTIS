@@ -26,6 +26,7 @@ import { weatherService } from './services/weather/WeatherService.js';
 import { airQualityService } from './services/air-quality/AirQualityService.js';
 import { cityIntelligenceAIService } from './services/ai/CityIntelligenceAIService.js';
 import { environmentalCache } from './services/environmental/EnvironmentalCacheService.js';
+import { fcmPushService } from './services/push/FcmPushService.js';
 
 const app = express();
 
@@ -163,6 +164,7 @@ app.get('/health', (_req: Request, res: Response) => {
         configured: isCloudinaryConfigured(),
       },
       email: getEmailConfigurationStatus(),
+      push: fcmPushService.getConfigurationStatus(),
     },
     cache: environmentalCache.getStats(),
   });

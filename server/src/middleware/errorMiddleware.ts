@@ -152,6 +152,19 @@ export function errorMiddleware(
     return;
   }
 
+  // Handle malformed JSON request bodies cleanly as HTTP 400
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { type?: unknown }).type === 'entity.parse.failed'
+  ) {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid JSON request body.',
+    });
+    return;
+  }
+
   // Handle Mongoose validation / cast errors cleanly without leaking internals
   if (
     typeof err === 'object' &&

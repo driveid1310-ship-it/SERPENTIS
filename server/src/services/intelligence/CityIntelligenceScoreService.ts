@@ -79,7 +79,7 @@ export class CityIntelligenceScoreService {
 
       // UV & Precipitation Stress (weight 15%)
       const uv = weather.current.uvIndex;
-      const rain = weather.current.precipitationMm;
+      const rain = weather.current.precipitationMm ?? 0;
       let uvRainSub: number | null = null;
       if (uv !== null) {
         uvRainSub = Math.max(0, Math.min(100, Math.round(100 - Math.max(0, uv - 2) * 8 - rain * 2)));

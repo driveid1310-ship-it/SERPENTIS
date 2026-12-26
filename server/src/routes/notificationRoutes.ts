@@ -5,22 +5,30 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
+  registerDeviceToken,
+  unregisterDeviceToken,
+  getDevicePushStatus,
 } from "../controllers/notificationController.js";
 
 const router = Router();
 
 // ===============================
-// Notification Routes
+// Notification & Push Device Routes
 // ===============================
+
+router.get("/devices/status", authMiddleware, getDevicePushStatus);
+router.post("/devices", authMiddleware, registerDeviceToken);
+router.post("/devices/unregister", authMiddleware, unregisterDeviceToken);
+router.delete("/devices/:token", authMiddleware, unregisterDeviceToken);
 
 // Get all notifications
 router.get("/", authMiddleware, getNotifications);
 
+// Mark all notifications as read (defined before :id)
+router.patch("/read-all", authMiddleware, markAllNotificationsRead);
+
 // Mark one notification as read
 router.patch("/:id/read", authMiddleware, markNotificationRead);
-
-// Mark all notifications as read
-router.patch("/read-all", authMiddleware, markAllNotificationsRead);
 
 // Delete notification
 router.delete("/:id", authMiddleware, deleteNotification);

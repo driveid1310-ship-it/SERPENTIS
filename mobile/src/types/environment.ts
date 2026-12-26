@@ -80,7 +80,7 @@ export interface WeatherData {
   display: {
     temperature: number;
     feelsLike: number;
-    windSpeed: number;
+    windSpeed: number | null;
     temperatureUnitLabel: '°C' | '°F';
     windSpeedUnitLabel: 'km/h' | 'm/s';
   };
@@ -88,15 +88,15 @@ export interface WeatherData {
     temperatureC: number;
     feelsLikeC: number;
     condition: string;
-    weatherCode: number;
+    weatherCode: number | null;
     humidityPct: number;
-    windSpeedKmh: number;
-    windDirectionDeg: number;
+    windSpeedKmh: number | null;
+    windDirectionDeg: number | null;
     windGustsKmh: number | null;
     pressureHpa: number | null;
     visibilityMeters: number | null;
     cloudCoverPct: number | null;
-    precipitationMm: number;
+    precipitationMm: number | null;
     uvIndex: number | null;
     heatIndexC: number | null;
     dewPointC: number | null;

@@ -1,9 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import SOS, { SOS_STATUSES, SOS_TYPES } from '../models/SOS.js';
 import type { SOSStatus, SOSType } from '../models/SOS.js';
 import User from '../models/User.js';
+import Notification from '../models/Notification.js';
+import DeviceToken from '../models/DeviceToken.js';
+import { fcmPushService } from '../services/push/FcmPushService.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 
 interface AuthenticatedRequest extends Request {
@@ -83,6 +86,58 @@ function isValidGeoJSONPoint(value: unknown): value is {
   return true;
 }
 
+async function dispatchSosNotifications(
+  sos: { _id: unknown; emergencyType: string; message: string },
+  reporterId: string,
+): Promise<void> {
+  if (mongoose.connection.readyState !== 1) return;
+
+  const [staffUsers, activeDeviceUsers] = await Promise.all([
+    User.find({ role: { $in: ['admin', 'moderator'] }, _id: { $ne: reporterId } })
+      .select('_id')
+      .limit(200)
+      .lean(),
+    DeviceToken.distinct('user', { isActive: true, user: { $ne: new Types.ObjectId(reporterId) } }),
+  ]);
+
+  const recipientIds = Array.from(
+    new Set([
+      ...staffUsers.map((u) => String(u._id)),
+      ...activeDeviceUsers.map((id) => String(id)),
+    ]),
+  ).slice(0, 300);
+
+  if (recipientIds.length === 0) return;
+
+  const title = `Emergency SOS (${sos.emergencyType.toUpperCase()})`;
+  const msg = sos.message.slice(0, 480);
+
+  await Notification.insertMany(
+    recipientIds.map((uid) => ({
+      user: uid,
+      title,
+      message: msg,
+      type: 'sos',
+      metadata: {
+        sosId: String(sos._id),
+        emergencyType: sos.emergencyType,
+      },
+    })),
+  ).catch(() => {});
+
+  await fcmPushService.sendToUsers(recipientIds, {
+    title,
+    body: msg,
+    channelId: 'serpentis_sos',
+    priority: 'high',
+    data: {
+      type: 'sos',
+      sosId: String(sos._id),
+      emergencyType: sos.emergencyType,
+    },
+  });
+}
+
 export async function createSOS(
   req: AuthenticatedRequest & { body: CreateSOSRequestBody },
   res: Response,
@@ -134,6 +189,15 @@ const populatedSOS = await sos.populate(
   'reportedBy',
   'fullName email phone',
 );
+
+void dispatchSosNotifications(
+  {
+    _id: sos._id,
+    emergencyType: sos.emergencyType,
+    message: sos.message,
+  },
+  req.userId,
+).catch(() => {});
 
 res.status(201).json({
   success: true,

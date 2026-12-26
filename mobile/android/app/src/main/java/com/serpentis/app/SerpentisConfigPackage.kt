@@ -7,7 +7,10 @@ import com.facebook.react.uimanager.ViewManager
 
 class SerpentisConfigPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(SerpentisConfigModule(reactContext))
+        listOf(
+            SerpentisConfigModule(reactContext),
+            SerpentisNotificationModule(reactContext),
+        )
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
         emptyList()

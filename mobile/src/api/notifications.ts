@@ -49,3 +49,54 @@ export async function deleteNotificationRequest(
 
   return response.data;
 }
+
+export interface RegisterDevicePayload {
+  token: string;
+  platform: 'android' | 'ios' | 'web';
+  appVersion?: string;
+  deviceName?: string;
+}
+
+export interface DevicePushStatusResponse {
+  push: {
+    provider: string;
+    configured: boolean;
+    projectIdConfigured: boolean;
+    partialConfiguration: boolean;
+  };
+  activeDeviceCount: number;
+  devices: Array<{
+    platform: string;
+    deviceName: string | null;
+    lastSeenAt: string;
+    tokenSuffix: string;
+  }>;
+}
+
+export async function registerDeviceTokenRequest(
+  payload: RegisterDevicePayload,
+): Promise<ApiResponse<{ registered: boolean; pushConfigured: boolean }>> {
+  const response = await axiosInstance.post<
+    ApiResponse<{ registered: boolean; pushConfigured: boolean }>
+  >('/notifications/devices', payload);
+  return response.data;
+}
+
+export async function unregisterDeviceTokenRequest(
+  token: string,
+): Promise<ApiResponse<undefined>> {
+  const response = await axiosInstance.post<ApiResponse<undefined>>(
+    '/notifications/devices/unregister',
+    { token },
+  );
+  return response.data;
+}
+
+export async function getDevicePushStatusRequest(): Promise<
+  ApiResponse<DevicePushStatusResponse>
+> {
+  const response = await axiosInstance.get<
+    ApiResponse<DevicePushStatusResponse>
+  >('/notifications/devices/status');
+  return response.data;
+}
