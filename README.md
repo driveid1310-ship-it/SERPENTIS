@@ -19,17 +19,17 @@ Built for Indian urban contexts with an active pilot zone in **Badlapur, Maharas
 | Pillar | What Is Implemented & Verified |
 |---|---|
 | **React Native Android App (`mobile/`)** | React Native `0.86.0`, React `19.2.3`, TypeScript `5.8`, React Navigation `7`, `37` screens across Auth/Civic/SOS/Community/Climate, hardware-backed Android Keystore JWT storage (`react-native-keychain`), Kotlin `SerpentisConfigModule` build bridge, and permission/timeout-safe GPS (`useLocation`) |
-| **Express Backend & REST API (`server/`)** | Node.js `>=22.11` (ESM), Express `5.2.1`, TypeScript `5.9`, `95` route endpoints across `11` route modules + `GET /health`, Socket.IO `4.8` real-time chat & SOS dispatch with JWT + `GroupMember` handshake checks, anti-spoof `TRUST_PROXY` sliding-window rate limiting |
-| **MongoDB Data Layer** | `21` Mongoose schemas with `2dsphere` GeoJSON spatial indexes (`Report`, `Place`, `PublicService`) and TTL-indexed weather/AQI observation caches |
-| **MapLibre GIS Mapping** | `@maplibre/maplibre-react-native` `11.4.1` rendering `10` toggleable GeoJSON/vector layers (`climatePin`, `aqiStations`, `civicReports`, `pollution`, `garbage`, `water`, `waterlogging`, `greenSpaces`, `publicServices`, `heritage`) |
-| **Climate & Air-Quality Intelligence** | Official 8-pollutant CPCB NAQI piecewise interpolation (Minimum-Three Pollutant + PM rule, max sub-index, `isOfficialAqi` provenance flag), Rothfusz Heat Index / Magnus Dew Point / VPD, zero-key Open-Meteo feeds, alert clustering, deterministic City Assistant + gated Gemini/OpenAI adapters |
-| **Citizen Reporting & Civic Features** | Geotagged issue submission (`18` categories), duplicate detection, upvoting, nested comments, public services & heritage reviews/favorites, SOS dialers (`112`/`100`/`101`/`102`/`1091`/`1098`) + GPS-gated server dispatch, community groups & canonical badges/leaderboards |
-| **Civic & Environmental Images** | Multer `5 MB` MIME-validated upload, `SafeImage` React Native component with loading/retry states & URI-change error recovery, Cloudinary `http://res.cloudinary.com` -> `https://` normalization, Android `CAMERA` runtime permission prompt, and explicit `HTTP 503` (`IMAGE_UPLOAD_UNCONFIGURED`) + UI guidance when Cloudinary credentials are missing/placeholder |
-| **Testing & CI (`.github/workflows/ci.yml`)** | Automated GitHub Actions CI (`server`, `mobile`, `repository-hygiene`); `35` passing backend subtests (`8` test files / `6` suites via `tsx --test`), `43` passing mobile Jest tests (`6` suites), `0` TS errors, `0` ESLint errors/warnings, verified `assembleDebug` Gradle build |
+| **Express Backend & REST API (`server/`)** | Node.js `>=22.11` (ESM), Express `5.2.1`, TypeScript `5.9`, `105` route endpoints across `11` route modules + `GET /health` + `GET /ready`, Socket.IO `4.8` real-time chat & SOS dispatch with JWT + `tokenVersion` revocation & `GroupMember` checks, anti-spoof `TRUST_PROXY` rate limiting |
+| **MongoDB Data Layer** | `22` Mongoose schemas with compound `2dsphere` GeoJSON spatial indexes (`Report`, `Place`, `PublicService`, `MonitoringStation`, `EnvironmentalLocation`, `SOS`) and TTL-indexed weather/AQI observation caches |
+| **MapLibre GIS Mapping** | `@maplibre/maplibre-react-native` `11.4.1` rendering `10` toggleable GeoJSON/vector layers with marker clustering (`climatePin`, `aqiStations`, `civicReports`, `pollution`, `garbage`, `water`, `waterlogging`, `greenSpaces`, `publicServices`, `heritage`) |
+| **Climate & Air-Quality Intelligence** | Official 8-pollutant CPCB NAQI piecewise interpolation (Minimum-Three Pollutant + PM rule, max sub-index, `isOfficialAqi` provenance flag), WeatherAPI.com primary weather + Open-Meteo fallback, Rothfusz Heat Index / Magnus Dew Point / VPD, severity-escalating alerts, multi-turn City Assistant + gated Gemini/OpenAI adapters |
+| **Citizen Reporting & Civic Features** | Geotagged issue submission (`18` categories), duplicate detection, upvoting, owner edit/delete, nested comments, public services & heritage reviews/favorites, SOS dialers (`112`/`100`/`101`/`102`/`1091`/`1098`) + GPS-gated dispatch & resolution, community groups & canonical badges/leaderboards |
+| **Civic & Environmental Images** | Multer `5 MB` magic-byte & MIME-validated upload, `SafeImage` React Native component with loading/retry states & URI-change error recovery, Cloudinary `https://` CDN streaming, Android `CAMERA` runtime permission prompt, and explicit `HTTP 503` (`IMAGE_UPLOAD_UNCONFIGURED`) guard when unconfigured |
+| **Testing & CI (`.github/workflows/ci.yml`)** | Automated GitHub Actions CI (`server`, `mobile`, `repository-hygiene`, `android-release` R8 APK build); `95` passing backend tests (`16` suites across `18` files), `70` passing mobile Jest tests (`12` suites), `0` TS errors, `0` ESLint errors, Maestro E2E smoke flows (`mobile/.maestro/`), and verified local R8 APK & AAB builds |
 
-> **Honest Status & Incomplete Integrations (Not Production-Ready):**
-> - **Implemented & Locally Verified:** Backend TypeScript build & unit/integration suites, mobile TypeScript/ESLint/Jest suites, Android Debug Gradle build compilation, multi-provider (`playServices` -> `android`) permission/AppState-safe GPS (`useLocation`), `SafeImage` retry/fallback handling, CPCB NAQI & meteorological engines, zero-key Open-Meteo adapters, deterministic City Assistant fallback, and `seed:badlapur` OSM importer.
-> - **Externally Blocked / Unconfigured / Planned:** The hosted Render service (`https://serpentis-api.onrender.com`) currently returns `HTTP 429` (`hibernate-rate-limited`) / Cloudflare challenge externally; `SMTP_*` (OTP reset emails) and `CLOUDINARY_*` (civic photo CDN — returns honest `HTTP 503` `IMAGE_UPLOAD_UNCONFIGURED` when unconfigured/placeholder) are not provisioned on hosted Render; optional official keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) are not provisioned by default; `assembleRelease` produces an unsigned APK without local `keystore.properties`; offline MBTiles packs and FCM background push remain planned.
+> **Honest Production & Pre-Launch Status:**
+> - **Implemented & Verified:** Phases 1–9 MVP complete across `main`; live Render backend (`https://serpentis-api.onrender.com`) verified `200 OK` on `/health`, `/ready`, and `/api/environment/weather` (`WeatherAPI.com`, `MongoDB Atlas`, `SMTP`, and `Cloudinary` configured); Android R8 `assembleRelease` & `bundleRelease` verified cleanly.
+> - **Remaining Owner/Infrastructure Dependencies:** Production Android signing keystore (`keystore.properties` / `SERPENTIS_UPLOAD_*`), Firebase Console credentials (`FIREBASE_*` + `google-services.json`) for live device push delivery, optional official telemetry/AI keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`, `OPENAI_API_KEY`/`GEMINI_API_KEY`), Always-On Render tier + commercial Open-Meteo/WeatherAPI licensing before commercial launch, Redis for multi-instance scaling, and post-MVP roadmap Milestones 15–18.
 
 ### Architecture Diagrams & Visual Assets
 - **System Architecture Diagram:** See [Section 7 — System Architecture](#7-system-architecture) below (Mermaid flowchart) and supplementary UML diagrams in [documentation/diagrams/DIAGRAM_README.md](documentation/diagrams/DIAGRAM_README.md) (for example, [Component Diagram](documentation/diagrams/08_Component_Diagram.png) and [ER Diagram](documentation/diagrams/05_ER_Diagram.png)).
@@ -164,16 +164,16 @@ All features within the SERPENTIS repository have been audited and classified ac
 | **Deterministic AI City Assistant Fallback** | `IMPLEMENTED AND VERIFIED` | Rule-based environmental QA fallback without external keys (`analyze-image` explicitly unavailable without AI key) |
 | **Educational Carbon Footprint Calculator** | `IMPLEMENTED AND VERIFIED` | Deterministic emission estimation verified across energy/transit inputs |
 | **Badlapur Pilot City Hierarchy & OSM Seeder** | `IMPLEMENTED AND VERIFIED` | Badlapur East/West zones active + dedicated OSM Overpass seeder (`npm run seed:badlapur`) |
-| **Android Debug APK Build** | `IMPLEMENTED AND VERIFIED` | Clean Gradle compilation to `app-debug.apk`; Debug builds default to `http://10.0.2.2:5000/api` |
-| **Android Unsigned Release APK Build** | `IMPLEMENTED AND VERIFIED` | ProGuard/R8 optimization; release requires explicit `-PSERPENTIS_API_URL=https://...` |
-| **Live Render Service (`serpentis-api.onrender.com`)** | `BLOCKED / UNVERIFIED` | External health check returned `HTTP 429` (`hibernate-rate-limited`) & Cloudflare Managed Challenge; SMTP & Cloudinary unconfigured |
-| **Offline Map Vector Tile Caching** | `PARTIALLY IMPLEMENTED` | Standard HTTP disk caching enabled; full offline region download planned |
-| **Automated Pan-India Municipal Connectors**| `PARTIALLY IMPLEMENTED` | Hierarchical schema ready; municipal automated feeds planned |
+| **Android Debug & R8 Release APK / AAB Build** | `IMPLEMENTED AND VERIFIED` | Clean local + Ubuntu GitHub Actions `assembleRelease` (`-PENABLE_PROGUARD=true`) & local `bundleRelease` builds |
+| **Live Render Service (`serpentis-api.onrender.com`)** | `IMPLEMENTED AND VERIFIED` | `GET /health`, `GET /ready`, & `/api/environment/weather` (`WeatherAPI.com`, `MongoDB Atlas`, `SMTP`, `Cloudinary`) verified `200 OK`; free-tier sleep-on-idle applies |
+| **Offline Map Vector Tile Caching** | `PARTIALLY IMPLEMENTED` | Standard HTTP disk caching enabled; full offline MBTiles download planned (Milestone 16) |
+| **Automated Pan-India Municipal Connectors**| `PARTIALLY IMPLEMENTED` | Hierarchical schema & city-scoped intelligence ready; municipal web console & IoT feeds planned (M15/M17) |
+| **Firebase Cloud Messaging Push Dispatch** | `PARTIALLY IMPLEMENTED` | Server HTTP v1 RS256 dispatcher (`/api/notifications/devices*`) & Android O+ channels built; requires `FIREBASE_*` & `google-services.json` |
 | **CPCB Official data.gov.in Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `DATA_GOV_IN_API_KEY` |
 | **OpenAQ v3 Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires user `OPENAQ_API_KEY` |
-| **IMD Official Weather Provider** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code complete; requires official IMD institutional credentials |
+| **IMD Official Weather Provider** | `BLOCKED BY MISSING CREDENTIALS`| Strict schema parser complete; requires official IMD institutional credentials |
 | **OpenAI / Gemini Vision & AI Chat** | `BLOCKED BY MISSING CREDENTIALS`| Adapter code (including Gemini `inline_data` image forwarding) complete; requires API key |
-| **Signed Production Release APK** | `BLOCKED BY MISSING CREDENTIALS`| Build scripts ready; requires production `keystore.properties` |
+| **Signed Production Release APK / AAB** | `BLOCKED BY MISSING CREDENTIALS`| R8 builds verified unsigned; Play Store requires owner upload `keystore.properties` |
 
 ---
 
@@ -545,7 +545,8 @@ CLOUDINARY_API_SECRET=<your-cloudinary-secret>
 # External Climate & Environmental Gateways (Optional; Open-Meteo works without keys)
 OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
 OPEN_METEO_AQ_BASE_URL=https://air-quality-api.open-meteo.com/v1
-ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=true
+# Keep false in production so synthetic mock values are never returned as real telemetry
+ENVIRONMENTAL_ALLOW_MOCK_FALLBACK=false
 WEATHERAPI_KEY=<optional-weatherapi-com-key>
 WEATHERAPI_BASE_URL=https://api.weatherapi.com/v1
 WEATHER_PRIMARY_PROVIDER=auto
@@ -563,6 +564,13 @@ OPENAI_API_KEY=<optional-openai-api-key>
 OPENAI_MODEL=gpt-4o-mini
 GEMINI_API_KEY=<optional-gemini-api-key>
 GEMINI_MODEL=gemini-2.0-flash
+
+# Optional Firebase Cloud Messaging HTTP v1 & Error Monitoring Webhook
+FIREBASE_PROJECT_ID=
+FIREBASE_CLIENT_EMAIL=
+FIREBASE_PRIVATE_KEY=
+FIREBASE_SERVICE_ACCOUNT_JSON=
+ERROR_REPORTING_WEBHOOK_URL=
 ```
 
 See [Environment Configuration Guide](docs/development/ENVIRONMENT_CONFIGURATION.md) and [Production Deployment Guide](docs/deployment/DEPLOYMENT.md) for the complete variable reference and production startup validation rules.
@@ -618,17 +626,18 @@ The SERPENTIS backend exposes the following primary REST endpoints:
 
 | Domain | Route Prefix | Primary Operations |
 |---|---|---|
-| **System Health** | `GET /health` | Service status, database state, provider checks, and cache statistics |
-| **Authentication** | `/api/auth` | `/register`, `/login`, `/profile`, `/forgot-password`, `/verify-otp`, `/reset-password` |
-| **Civic Reports** | `/api/reports` | `/` (list/create), `/:id` (detail), `/:id/upvote`, `/:id/status`, `/nearby` |
-| **Comments** | `/api/comments` | `/report/:reportId` (list/post) |
-| **Public Services**| `/api/public-services`| `/` (list/filter), `/nearby` (geospatial query), `/:id` |
-| **Places & Heritage**| `/api/places` | `/` (list), `/:id`, `/:id/reviews`, `/:id/favorite` |
-| **Emergency SOS** | `/api/sos` | `/` (dispatch alert), `/active`, `/:id/status` |
-| **Community Groups**| `/api/groups` | `/` (list/create), `/:id/join`, `/:id/leave`, `/:id/messages` |
-| **Environmental** | `/api/environment` | `/weather`, `/air-quality`, `/alerts`, `/locations`, `/carbon-estimate` |
-| **User Profile** | `/api/users` | `/profile`, `/badges`, `/karma`, `/leaderboard` |
-| **Administration** | `/api/admin` | `/dashboard`, `/reports`, `/users` (restricted to admin role) |
+| **System Health & Ready** | `GET /health`, `GET /ready` | Liveness, MongoDB state/retries, provider readiness, ops telemetry, and cache stats |
+| **Authentication & Privacy** | `/api/auth` | `/register`, `/login`, `/logout`, `/request-password-reset`, `/verify-reset-otp`, `/reset-password`, `/me` (`GET`/`PATCH`/`DELETE`), `/change-password`, `/me/export` |
+| **Civic Reports & Media** | `/api/reports` | `/` (list/create), `/near`, `/search`, `/stats`, `/upload-image`, `/:id` (`GET`/`PUT`/`DELETE`), `/:id/upvote`, `/:id/observe`, `/:id/status`, `/:id/verify`, `/:id/priority` |
+| **Comments** | `/api/comments` | `/:reportId` (`GET`/`POST`), `/:commentId` (`DELETE`) |
+| **Notifications & Push** | `/api/notifications` | `/`, `/read-all`, `/:id/read`, `/:id` (`DELETE`), `/devices/status`, `/devices`, `/devices/unregister`, `/devices/:token` |
+| **Public Services**| `/api/public-services`| `/` (list/filter), `/search`, `/nearby`, `/category/:category`, `/:id` |
+| **Places & Heritage**| `/api/places` | `/` (list), `/search`, `/nearby`, `/:id`, `/:id/review`, `/:id/favorite` |
+| **Emergency SOS** | `/api/sos` | `/` (`GET`/`POST`), `/near`, `/:id` (`PATCH` resolve) |
+| **Community Groups**| `/api/groups` | `/` (`GET`/`POST`), `/my`, `/:id`, `/:id/members`, `/:id/join`, `/:id/leave`, `/:id/messages` |
+| **Environmental** | `/api/environment` | `/weather`, `/aqi`, `/overview`, `/monitoring`, `/readings`, `/alerts`, `/alerts/history`, `/analytics`, `/map-layers`, `/assistant/ask`, `/assistant/summary`, `/assistant/analyze-image`, `/scores`, `/smart-city`, `/carbon-estimate`, `/preferences` |
+| **User Profile** | `/api/users` | `/leaderboard`, `/me/contributions`, `/me/badges` |
+| **Administration** | `/api/admin` | `/dashboard`, `/reports`, `/users`, `/diagnostics/smtp/verify` |
 
 Detailed request/response schemas are documented in [API Documentation](docs/architecture/API_DOCUMENTATION.md).
 
@@ -651,14 +660,17 @@ npm test
 cd server
 npm test
 ```
-*Executes automated unit & integration tests across `8` test files (`6` suites, `35` subtests) in `server/tests/` verifying CPCB NAQI math, meteorological indicators, environmental caching, anti-spoof rate limiting (`TRUST_PROXY`), canonical badge sync, Gemini multimodal vision forwarding & SSRF checks, Cloudinary placeholder `503` / HTTP(S) media validation, Badlapur hierarchy, and API contracts.*
+*Executes `95` automated tests (`16` suites across `18` test files in `server/tests/`) verifying CPCB NAQI math, meteorological indicators, environmental caching, anti-spoof rate limiting (`TRUST_PROXY`), JWT `tokenVersion` revocation, cascade deletions, Socket.IO Engine.IO v4 handshakes/rooms/reconnects, multipart JPEG/Cloudinary uploads, WeatherAPI failover, FCM HTTP v1 dispatch, and SMTP diagnostics.*
 
-### Run Mobile Unit Tests
+### Run Mobile Unit Tests & Maestro E2E Smoke Suite
 ```powershell
 cd mobile
 npm test -- --watchAll=false
+
+# Device/emulator smoke flows (requires Maestro CLI + running Android device/emulator)
+maestro test .maestro/
 ```
-*Executes Jest test suites across `6` test files (`43` tests) in `mobile/__tests__/` verifying `useLocation` (`playServices` -> `android` fallback, timeouts, `AppState` resume retry, invalid coordinate guards), `SafeImage` & image upload error handling, Axios cold-start/429 error messaging, theme/DesignShowcase navigation, component rendering, and Context providers.*
+*Executes `70` Jest tests across `12` suites in `mobile/__tests__/` covering `useLocation`, `SafeImage` & image upload error handling, Axios cold-start/429 normalization, citizen report RBAC & navigation, notification deep linking, ProGuard R8 config rules, and Maestro flow copy checks.*
 
 ---
 
@@ -709,14 +721,14 @@ The resulting debug APK is located at:
 
 ## 24. Android Release Build Instructions and Signing Limitations
 
-### Unsigned Release APK
-An optimized, obfuscated release APK can be built immediately for performance profiling against the live Render backend:
+### Unsigned Release APK & AAB (R8 Verified)
+Optimized, obfuscated release binaries can be built with R8 enabled against the live Render backend:
 
 ```powershell
 cd mobile\android
-.\gradlew.bat assembleRelease -PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api
+.\gradlew.bat assembleRelease bundleRelease -PENABLE_PROGUARD=true -PSERPENTIS_API_URL=https://serpentis-api.onrender.com/api
 ```
-Output: `mobile\android\app\build\outputs\apk\release\app-release-unsigned.apk`
+Outputs: `mobile\android\app\build\outputs\apk\release\app-release-unsigned.apk` and `mobile\android\app\build\outputs\bundle\release\app-release.aab` (unsigned until release keystore credentials are supplied).
 
 ### Production Signed Release APK Requirements
 In accordance with professional security best practices, the production Android release keystore is **intentionally not committed** to this public repository.
@@ -783,20 +795,20 @@ See [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md) for comple
    - `https://serpentis-api.onrender.com` runs live on a Render Free instance that spins down after inactivity (`~15m` idle -> initial cold-start latency up to ~30s; Axios client timeout is `30000` ms in `mobile/src/config/axios.ts`). WeatherAPI.com serves live weather cleanly via `WEATHERAPI_KEY`, while the Open-Meteo free fallback is non-commercial CC BY 4.0 only unless upgraded before commercial release.
 2. **Optional Government Environmental & AI Keys:**
    - Live Render currently provisions `MONGO_URI`, `WEATHERAPI_KEY`, `SMTP_*` (`email.ready: true`), and `CLOUDINARY_*` (`imageUpload.configured: true`) as verified by `GET /health`. Official ground-station telemetry keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`) and LLM keys remain optional (modeled CAMS AQI and deterministic City Assistant fallback remain active cleanly).
-3. **Offline GIS Region Downloads & Push Notifications:**
-   MapLibre currently caches viewed tiles via HTTP; `AndroidManifest.xml` declares `POST_NOTIFICATIONS`, while bundled offline MBTiles regions (Milestone 16) and FCM remote background push remain planned.
+3. **Offline GIS Region Downloads & Firebase Device Config:**
+   MapLibre currently caches viewed tiles via HTTP; bundled offline MBTiles regions remain planned (Milestone 16). Backend FCM HTTP v1 dispatch and Android O+ notification channels are implemented, awaiting Firebase Console `google-services.json` and `FIREBASE_*` credentials for live background push.
 4. **In-Memory Rate Limiting & Release Signing:**
-   Rate limiters (`rateLimitMiddleware.ts`) are single-process in-memory buckets, and production release builds emit an unsigned APK until local `keystore.properties` is provided.
+   Rate limiters (`rateLimitMiddleware.ts`) are single-process in-memory buckets (`operations.rateLimitStore: "in-memory"`), and release builds emit unsigned `.apk`/`.aab` bundles until owner `keystore.properties` is provided (Windows nested paths should build from a short root to stay under Ninja 260-char `MAX_PATH`).
 5. See [Known Issues Log](docs/development/KNOWN_ISSUES.md) for complete technical tracking.
 
 ---
 
 ## 29. Current Development and Deployment Status
 
-SERPENTIS is an **advanced pre-release / pilot baseline**:
-- **Live Backend Service (Render + MongoDB Atlas):** Deployed on Render at `https://serpentis-api.onrender.com` (REST base `/api`, Socket.IO at root, health check at `GET /health`) connected to **MongoDB Atlas** (`2dsphere` GeoJSON indexes) with live `WeatherAPI.com`, `SMTP`, and `Cloudinary` configured.
-- **Verified Locally & in CI:** GitHub Actions CI (`server`, `mobile`, `repository-hygiene` in `.github/workflows/ci.yml`), backend TypeScript build (`npm run build`), `63` backend `node:test` tests across `9` suites, mobile `tsc --noEmit`, mobile `eslint src` (`0` issues), `48` Jest tests (`6` suites), and Android Debug Gradle build (`assembleDebug` / `BuildConfig.API_BASE_URL` via `SerpentisConfigModule`; see [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md)).
-- **Remaining Operational / Pre-Launch Items:** Upgrading Render from the free sleep-on-idle tier for always-on availability, obtaining a commercial WeatherAPI / Open-Meteo license if monetizing, adding optional official telemetry keys (`DATA_GOV_IN_API_KEY`, `OPENAQ_API_KEY`, `IMD_*`), configuring a release signing keystore, and running end-to-end Android UI smoke tests on device/emulator (see [Production Deployment Guide](docs/deployment/DEPLOYMENT.md)).
+SERPENTIS has completed **MVP Phases 1–9**:
+- **Live Backend Service (Render + MongoDB Atlas):** Deployed on Render at `https://serpentis-api.onrender.com` (REST base `/api`, Socket.IO at root, `GET /health` & `GET /ready` verified `200 OK`) connected to **MongoDB Atlas** (`22` Mongoose models, compound `2dsphere` indexes) with live `WeatherAPI.com`, `SMTP`, and `Cloudinary` configured.
+- **Verified Locally & in CI:** GitHub Actions CI (`Backend Build & Tests`, `Mobile TypeScript, ESLint & Jest`, `Git Hygiene & Secret Checks`, and `Android Release Build (R8)` in `.github/workflows/ci.yml`), `95` backend `node:test` tests (`16` suites), `70` mobile Jest tests (`12` suites), mobile `tsc` & `eslint src` (`0` errors), Android R8 `assembleRelease` & `bundleRelease`, and `mobile/.maestro/` smoke flows (see [Android Release Guide](docs/deployment/ANDROID_RELEASE_GUIDE.md)).
+- **Remaining Operational / Post-MVP Items:** Always-On Render upgrade + commercial data licenses before public monetization, optional gov telemetry/AI keys, owner upload keystore for signed Play Store `.aab`, Firebase Console `FIREBASE_*` + `google-services.json`, and Roadmap Milestones 15–18 (see [Production Deployment Guide](docs/deployment/DEPLOYMENT.md)).
 
 ---
 
@@ -806,6 +818,7 @@ SERPENTIS is an **advanced pre-release / pilot baseline**:
 - [x] **Milestones 6–10 (Civic Expansion):** GeoJSON 2dsphere places, community groups, heritage reviews, SOS alerts.
 - [x] **Milestones 11–14 (Climate & Smart City):** CPCB NAQI calculation engine, 10-layer MapLibre GIS, atmospheric indices, alert clustering.
 - [x] **Phase 2 Hardening:** Android RC1 readiness, security auditing, CI automation, and Git hygiene hardening.
+- [x] **Autonomous MVP Phases 1–9:** Citizen lifecycle/RBAC, JWT revocation (`tokenVersion`) & privacy export/delete, clustered MapLibre GIS, notification deep-links, FCM HTTP v1 service + Android channels, compound `2dsphere` spatial indexes, DB retry/ALB timeouts, R8 release APK/AAB verification, Maestro smoke flows & `Android Release Build (R8)` CI.
 - [ ] **Milestone 15 (Municipal Dashboard):** Web-based administrative console for municipal corporation staff.
 - [ ] **Milestone 16 (Full Offline Maps):** Packaged MBTiles vector tile sets for offline emergency operations.
 - [ ] **Milestone 17 (Automated Sensor Ingestion):** MQTT broker integration for municipal IoT air and water sensors.
