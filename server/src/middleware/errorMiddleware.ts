@@ -101,14 +101,71 @@ function extractErrorCategory(err: unknown): string {
   return 'unexpected_error';
 }
 
+export interface ErrorTelemetryEvent {
+  timestamp: string;
+  source: 'http' | 'process';
+  method?: string;
+  route?: string;
+  category: string;
+  status: number;
+  message: string;
+}
+
+export type ErrorTrackerFn = (event: ErrorTelemetryEvent) => void | Promise<void>;
+
+let customErrorTracker: ErrorTrackerFn | null = null;
+
+/**
+ * Registers an external error tracking sink (e.g., Sentry/OTel/Datadog adapter)
+ * receiving already-sanitized ErrorTelemetryEvent records.
+ */
+export function registerErrorTracker(tracker: ErrorTrackerFn | null): void {
+  customErrorTracker = tracker;
+}
+
+export function getErrorMonitoringStatus(): {
+  enabled: boolean;
+  mode: 'custom-hook' | 'webhook' | 'structured-console';
+} {
+  if (customErrorTracker) {
+    return { enabled: true, mode: 'custom-hook' };
+  }
+  const webhook = process.env.ERROR_REPORTING_WEBHOOK_URL?.trim();
+  if (webhook && /^https:\/\//i.test(webhook)) {
+    return { enabled: true, mode: 'webhook' };
+  }
+  return { enabled: true, mode: 'structured-console' };
+}
+
+export function emitUnexpectedErrorTelemetry(event: ErrorTelemetryEvent): void {
+  if (customErrorTracker) {
+    try {
+      void Promise.resolve(customErrorTracker(event)).catch(() => {});
+    } catch {
+      // Never allow telemetry failure to crash request handling
+    }
+  }
+
+  const webhook = process.env.ERROR_REPORTING_WEBHOOK_URL?.trim();
+  if (webhook && /^https:\/\//i.test(webhook)) {
+    void fetch(webhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(event),
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => {});
+  }
+}
+
 function logServerError(
   req: Request,
   status: number,
   category: string,
   err: unknown,
 ): void {
-  const payload = {
+  const payload: ErrorTelemetryEvent = {
     timestamp: new Date().toISOString(),
+    source: 'http',
     method: req.method,
     route: getSafeRouteLabel(req),
     category,
@@ -116,6 +173,9 @@ function logServerError(
     message: sanitizeErrorMessage(err),
   };
   console.error('[SERPENTIS Error]', JSON.stringify(payload));
+  if (status >= 500) {
+    emitUnexpectedErrorTelemetry(payload);
+  }
 }
 
 export function notFoundHandler(req: Request, res: Response): void {
