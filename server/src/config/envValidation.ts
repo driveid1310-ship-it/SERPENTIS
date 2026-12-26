@@ -230,6 +230,33 @@ export function validateServerEnvironment(): EnvValidationResult {
     }
   }
 
+  const firebaseVarsSet = [
+    process.env.FIREBASE_PROJECT_ID,
+    process.env.FIREBASE_CLIENT_EMAIL,
+    process.env.FIREBASE_PRIVATE_KEY,
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+  ].some((val) => Boolean(val && val.trim() && !isPlaceholderSecret(val)));
+  const hasFullJson = Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() &&
+      !isPlaceholderSecret(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+  );
+  const missingFirebase = [
+    !process.env.FIREBASE_PROJECT_ID?.trim() || isPlaceholderSecret(process.env.FIREBASE_PROJECT_ID)
+      ? 'FIREBASE_PROJECT_ID'
+      : null,
+    !process.env.FIREBASE_CLIENT_EMAIL?.trim() || isPlaceholderSecret(process.env.FIREBASE_CLIENT_EMAIL)
+      ? 'FIREBASE_CLIENT_EMAIL'
+      : null,
+    !process.env.FIREBASE_PRIVATE_KEY?.trim() || isPlaceholderSecret(process.env.FIREBASE_PRIVATE_KEY)
+      ? 'FIREBASE_PRIVATE_KEY'
+      : null,
+  ].filter(Boolean);
+  if (firebaseVarsSet && !hasFullJson && missingFirebase.length > 0) {
+    warnings.push(
+      `Firebase Cloud Messaging is partially configured (missing ${missingFirebase.join(', ')}); remote push delivery remains disabled.`,
+    );
+  }
+
   return {
     valid: errors.length === 0,
     errors,

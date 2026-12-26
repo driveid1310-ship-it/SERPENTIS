@@ -700,7 +700,7 @@ class DeterministicFallbackAIProvider implements AIProvider {
     const sources: string[] = [];
 
     if (weather?.current) sources.push(`${weather.provider} (${weather.observationTimestamp})`);
-    if (aqi) sources.push(`${aqi.provider} (${aqi.observationTimestamp})`);
+    if (aqi && aqi.overallAqi !== null) sources.push(`${aqi.provider} (${aqi.observationTimestamp})`);
 
     if (q.includes('air') || q.includes('aqi') || q.includes('pollut') || q.includes('exercise') || q.includes('outdoor')) {
       if (aqi && aqi.overallAqi !== null) {
@@ -721,8 +721,16 @@ class DeterministicFallbackAIProvider implements AIProvider {
         const rainProb = weather.daily7d?.[0]?.precipitationProbabilityMaxPct ?? 0;
         const rainSum =
           weather.daily7d?.[0]?.precipitationSumMm ?? weather.current.precipitationMm;
+        const windText =
+          weather.current.windSpeedKmh !== null
+            ? `, wind ${weather.current.windSpeedKmh.toFixed(1)} km/h`
+            : '';
+        const rainText =
+          rainSum !== null && rainSum !== undefined
+            ? ` (${rainSum.toFixed(1)} mm expected)`
+            : '';
         parts.push(
-          `Current weather in ${req.location.name}: ${weather.current.temperatureC.toFixed(1)}°C (feels like ${weather.current.feelsLikeC.toFixed(1)}°C), ${weather.current.condition}, humidity ${weather.current.humidityPct}%, wind ${weather.current.windSpeedKmh.toFixed(1)} km/h. Today's rain probability is up to ${rainProb}% (${rainSum.toFixed(1)} mm expected).`,
+          `Current weather in ${req.location.name}: ${weather.current.temperatureC.toFixed(1)}°C (feels like ${weather.current.feelsLikeC.toFixed(1)}°C), ${weather.current.condition}, humidity ${weather.current.humidityPct}%${windText}. Today's rain probability is up to ${rainProb}%${rainText}.`,
         );
         if (weather.current.temperatureC >= 37 || (weather.current.heatIndexC ?? 0) >= 40) {
           parts.push(

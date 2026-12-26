@@ -141,10 +141,11 @@ export async function getUnifiedOverview(
     const forceRefresh = req.query.refresh === 'true';
     const temperatureUnit = req.query.unit === 'F' ? 'F' : 'C';
 
-    const [weatherOutcome, airQuality] = await Promise.all([
+    const [weatherOutcome, aqOutcome] = await Promise.all([
       weatherService.getWeatherOptional(location, { forceRefresh, temperatureUnit }),
-      airQualityService.getAirQuality(location, { forceRefresh }),
+      airQualityService.getAirQualityOptional(location, { forceRefresh }),
     ]);
+    const airQuality = aqOutcome.airQuality;
 
     const cityReportFilter = buildCityReportFilter(location);
     const [alerts, scores, civicTotals] = await Promise.all([
@@ -196,6 +197,8 @@ export async function getUnifiedOverview(
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
         airQuality,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
         alerts,
         scores,
         civicSummary: {
@@ -300,10 +303,11 @@ export async function getAlerts(
 ): Promise<void> {
   try {
     const location = await resolveTargetLocation(req);
-    const [weatherOutcome, airQuality] = await Promise.all([
+    const [weatherOutcome, aqOutcome] = await Promise.all([
       weatherService.getWeatherOptional(location),
-      airQualityService.getAirQuality(location),
+      airQualityService.getAirQualityOptional(location),
     ]);
+    const airQuality = aqOutcome.airQuality;
     const activeAlerts = await environmentalAlertService.syncAndGetActiveAlerts({
       location,
       weather: weatherOutcome.weather,
@@ -321,6 +325,8 @@ export async function getAlerts(
         weatherProvider: weatherOutcome.weather?.provider ?? null,
         weatherDataType: weatherOutcome.weather?.dataType ?? 'unavailable',
         weatherIsStale: weatherOutcome.weather?.isStale ?? true,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
         airQualityProvider: airQuality.provider,
         airQualityDataType: airQuality.dataType,
         airQualityIsOfficial: airQuality.isOfficialAqi,
@@ -386,9 +392,9 @@ export async function getMapLayers(
       coordinates: [location.longitude, location.latitude],
     };
 
-    const [weatherOutcome, airQuality, reports, services, places, stations] = await Promise.all([
+    const [weatherOutcome, aqOutcome, reports, services, places, stations] = await Promise.all([
       weatherService.getWeatherOptional(location),
-      airQualityService.getAirQuality(location),
+      airQualityService.getAirQualityOptional(location),
       Report.find({
         location: { $near: { $geometry: centerPoint, $maxDistance: radiusMeters } },
       })
@@ -417,6 +423,7 @@ export async function getMapLayers(
     ]);
 
     const weather = weatherOutcome.weather;
+    const airQuality = aqOutcome.airQuality;
     const pollutionCategories = new Set(['pollution', 'air-pollution', 'industrial-pollution', 'open-burning']);
     const waterCategories = new Set(['water-contamination', 'water-leakage']);
     const waterloggingCategories = new Set(['waterlogging', 'drainage-blockage']);
@@ -438,6 +445,8 @@ export async function getMapLayers(
           : null,
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
         airQualityGrid: {
           coordinates: [location.longitude, location.latitude],
           overallAqi: airQuality.overallAqi,
@@ -494,10 +503,11 @@ export async function askAssistant(
       lon: parseOptionalNumber(req.body?.lon),
     });
 
-    const [weatherOutcome, airQuality] = await Promise.all([
+    const [weatherOutcome, aqOutcome] = await Promise.all([
       weatherService.getWeatherOptional(location),
-      airQualityService.getAirQuality(location),
+      airQualityService.getAirQualityOptional(location),
     ]);
+    const airQuality = aqOutcome.airQuality;
     const alerts = await environmentalAlertService.syncAndGetActiveAlerts({
       location,
       weather: weatherOutcome.weather,
@@ -535,6 +545,8 @@ export async function askAssistant(
         ...response,
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
       },
     });
   } catch (error) {
@@ -549,10 +561,11 @@ export async function getAssistantSummary(
 ): Promise<void> {
   try {
     const location = await resolveTargetLocation(req);
-    const [weatherOutcome, airQuality] = await Promise.all([
+    const [weatherOutcome, aqOutcome] = await Promise.all([
       weatherService.getWeatherOptional(location),
-      airQualityService.getAirQuality(location),
+      airQualityService.getAirQualityOptional(location),
     ]);
+    const airQuality = aqOutcome.airQuality;
     const alerts = await environmentalAlertService.syncAndGetActiveAlerts({
       location,
       weather: weatherOutcome.weather,
@@ -570,6 +583,8 @@ export async function getAssistantSummary(
         ...summary,
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
       },
     });
   } catch (error) {
@@ -620,14 +635,14 @@ export async function getScores(
 ): Promise<void> {
   try {
     const location = await resolveTargetLocation(req);
-    const [weatherOutcome, airQuality] = await Promise.all([
+    const [weatherOutcome, aqOutcome] = await Promise.all([
       weatherService.getWeatherOptional(location),
-      airQualityService.getAirQuality(location),
+      airQualityService.getAirQualityOptional(location),
     ]);
     const scores = await cityIntelligenceScoreService.computeCityIntelligenceOverview(
       location,
       weatherOutcome.weather,
-      airQuality,
+      aqOutcome.airQuality,
     );
     res.status(200).json({
       success: true,
@@ -635,6 +650,8 @@ export async function getScores(
         ...scores,
         weatherAvailable: weatherOutcome.weatherAvailable,
         weatherStatus: weatherOutcome.weatherStatus,
+        airQualityAvailable: aqOutcome.airQualityAvailable,
+        airQualityStatus: aqOutcome.airQualityStatus,
       },
     });
   } catch (error) {

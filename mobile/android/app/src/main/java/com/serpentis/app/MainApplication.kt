@@ -23,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    SerpentisNotificationModule.ensureChannels(this)
     loadReactNative(this)
   }
 }

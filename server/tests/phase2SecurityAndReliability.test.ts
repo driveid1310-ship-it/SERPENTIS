@@ -9,6 +9,7 @@ import User from '../src/models/User.js';
 import Report from '../src/models/Report.js';
 import Comment from '../src/models/Comment.js';
 import Notification from '../src/models/Notification.js';
+import DeviceToken from '../src/models/DeviceToken.js';
 import SOS from '../src/models/SOS.js';
 import EnvironmentalPreference from '../src/models/EnvironmentalPreference.js';
 import PlaceFavorite from '../src/models/PlaceFavorite.js';
@@ -42,6 +43,7 @@ const originals = {
   NotificationFind: Notification.find,
   NotificationCountDocuments: Notification.countDocuments,
   NotificationDeleteMany: Notification.deleteMany,
+  DeviceTokenDeleteMany: DeviceToken.deleteMany,
   SOSFind: SOS.find,
   SOSCountDocuments: SOS.countDocuments,
   SOSDeleteMany: SOS.deleteMany,
@@ -85,6 +87,7 @@ function restoreAll() {
   Notification.find = originals.NotificationFind;
   Notification.countDocuments = originals.NotificationCountDocuments;
   Notification.deleteMany = originals.NotificationDeleteMany;
+  DeviceToken.deleteMany = originals.DeviceTokenDeleteMany;
   SOS.find = originals.SOSFind;
   SOS.countDocuments = originals.SOSCountDocuments;
   SOS.deleteMany = originals.SOSDeleteMany;
@@ -404,6 +407,10 @@ describe('Phase 2: Backend Security, Revocation, Pagination, Cleanup & Readiness
       deletedOps.push('notifications');
       return { deletedCount: 1 } as any;
     }) as any;
+    DeviceToken.deleteMany = (async () => {
+      deletedOps.push('deviceTokens');
+      return { deletedCount: 1 } as any;
+    }) as any;
     SOS.deleteMany = (async () => {
       deletedOps.push('sos');
       return { deletedCount: 0 } as any;
@@ -468,6 +475,7 @@ describe('Phase 2: Backend Security, Revocation, Pagination, Cleanup & Readiness
       assert.equal(userDeleted, true);
       assert.ok(deletedOps.includes('cloudinary:serpentis/reports/sample'));
       assert.ok(deletedOps.includes('reports'));
+      assert.ok(deletedOps.includes('deviceTokens'));
       assert.ok(deletedOps.includes('groupCounts'));
 
       // Subsequent request with same token fails immediately because user is gone

@@ -1,9 +1,14 @@
+import {
+  isPlaceholderSecret,
+  validateWeatherApiBaseUrl,
+} from '../../config/envValidation.js';
 import type {
   AirQualityDataResult,
   AirQualityProvider,
   LocationContext,
   PollutantKey,
 } from '../data-providers/types.js';
+import { WeatherProviderError } from '../data-providers/OpenMeteoWeatherProvider.js';
 import { calculateCpcbNaqi } from './CpcbAqiCalculator.js';
 import {
   haversineDistanceKm,
@@ -18,38 +23,101 @@ export class OpenAqAirQualityProvider implements AirQualityProvider {
   public readonly name = 'OpenAQ v3';
 
   isConfigured(): boolean {
-    return Boolean(process.env.OPENAQ_API_KEY && process.env.OPENAQ_API_KEY.trim().length > 0);
+    const key = process.env.OPENAQ_API_KEY?.trim();
+    return Boolean(key && !isPlaceholderSecret(key));
   }
 
   private getBaseUrl(): string {
-    return process.env.OPENAQ_API_BASE_URL || 'https://api.openaq.org/v3';
+    const raw = (process.env.OPENAQ_API_BASE_URL || 'https://api.openaq.org/v3')
+      .trim()
+      .replace(/\/+$/, '');
+    const check = validateWeatherApiBaseUrl(raw);
+    if (!check.valid) {
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'auth',
+        message: 'OPENAQ_API_BASE_URL must use https:// to protect credentials.',
+        retryable: false,
+      });
+    }
+    return raw;
+  }
+
+  private async fetchOpenAqJson<T>(url: string, apiKey: string): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'X-API-Key': apiKey,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (error) {
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError');
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: isTimeout ? 'timeout' : 'network',
+        message: isTimeout ? 'OpenAQ API request timed out.' : 'OpenAQ API network request failed.',
+        retryable: true,
+      });
+    }
+
+    if (!response.ok) {
+      const category =
+        response.status === 401 || response.status === 403
+          ? 'auth'
+          : response.status === 429
+            ? 'rate_limited'
+            : 'upstream_http';
+      throw new WeatherProviderError({
+        provider: this.name,
+        category,
+        statusCode: response.status,
+        message: `OpenAQ HTTP ${response.status}`,
+        retryable: response.status === 429 || response.status >= 500,
+      });
+    }
+
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'invalid_response',
+        message: 'OpenAQ API returned non-JSON content.',
+        retryable: false,
+      });
+    }
   }
 
   async fetchAirQuality(location: LocationContext): Promise<AirQualityDataResult> {
-    const apiKey = process.env.OPENAQ_API_KEY;
-    if (!apiKey) {
-      throw new Error('OPENAQ_API_KEY is not configured.');
+    const apiKey = process.env.OPENAQ_API_KEY?.trim();
+    if (!apiKey || isPlaceholderSecret(apiKey)) {
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'auth',
+        message: 'OPENAQ_API_KEY is not configured.',
+        retryable: false,
+      });
     }
 
-    const headers = {
-      Accept: 'application/json',
-      'X-API-Key': apiKey,
-    };
-
-    const locUrl = `${this.getBaseUrl()}/locations?coordinates=${location.latitude},${location.longitude}&radius=25000&iso=IN&limit=5`;
-    const locRes = await fetch(locUrl, {
-      headers,
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!locRes.ok) {
-      throw new Error(`OpenAQ locations HTTP ${locRes.status}`);
-    }
-
-    const locData = (await locRes.json()) as { results?: Array<Record<string, any>> };
+    const baseUrl = this.getBaseUrl();
+    const locUrl = `${baseUrl}/locations?coordinates=${location.latitude},${location.longitude}&radius=25000&iso=IN&limit=5`;
+    const locData = await this.fetchOpenAqJson<{ results?: Array<Record<string, any>> }>(
+      locUrl,
+      apiKey,
+    );
     const stations = locData.results ?? [];
     if (stations.length === 0) {
-      throw new Error(`No OpenAQ monitoring stations found within 25 km of ${location.name}.`);
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'invalid_response',
+        message: `No OpenAQ monitoring stations found within 25 km of ${location.name}.`,
+        retryable: false,
+      });
     }
 
     const nearest = stations[0]!;
@@ -59,17 +127,11 @@ export class OpenAqAirQualityProvider implements AirQualityProvider {
     const stLon = Number(nearest.coordinates?.longitude ?? location.longitude);
     const distanceKm = haversineDistanceKm(location.latitude, location.longitude, stLat, stLon);
 
-    const latestUrl = `${this.getBaseUrl()}/locations/${stationId}/latest`;
-    const latestRes = await fetch(latestUrl, {
-      headers,
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!latestRes.ok) {
-      throw new Error(`OpenAQ latest HTTP ${latestRes.status}`);
-    }
-
-    const latestData = (await latestRes.json()) as { results?: Array<Record<string, any>> };
+    const latestUrl = `${baseUrl}/locations/${stationId}/latest`;
+    const latestData = await this.fetchOpenAqJson<{ results?: Array<Record<string, any>> }>(
+      latestUrl,
+      apiKey,
+    );
     const sensorMap = new Map<number, { parameter: string; units: string }>();
     if (Array.isArray(nearest.sensors)) {
       for (const s of nearest.sensors) {

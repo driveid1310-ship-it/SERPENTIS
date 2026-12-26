@@ -10,6 +10,11 @@ import * as authService from '../services/authService';
 import { saveToken, getToken, clearToken } from '../utils/storage';
 import { setUnauthorizedHandler } from '../config/axios';
 import { disconnectSocket } from '../services/socket';
+import {
+  getStoredPushToken,
+  syncDevicePushRegistration,
+  unregisterDevicePushRegistration,
+} from '../services/pushNotificationService';
 import type { User } from '../types/user';
 import type {
   AuthContextValue,
@@ -54,6 +59,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await persistUserCache(authData.user);
       setToken(authData.token);
       setUser(authData.user);
+      syncDevicePushRegistration({ promptPermission: true }).catch(() => undefined);
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await persistUserCache(authData.user);
       setToken(authData.token);
       setUser(authData.user);
+      syncDevicePushRegistration({ promptPermission: true }).catch(() => undefined);
     } finally {
       setLoading(false);
     }
@@ -75,7 +82,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const logout = useCallback(async () => {
     setLoading(true);
     try {
-      await authService.logoutSession();
+      const pushToken = await getStoredPushToken();
+      await authService.logoutSession(pushToken ?? undefined);
+      await unregisterDevicePushRegistration();
       await clearSession();
     } finally {
       setLoading(false);
@@ -141,6 +150,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setUser(currentUser);
         }
         await persistUserCache(currentUser);
+        syncDevicePushRegistration({ promptPermission: false }).catch(() => undefined);
       } catch (err: unknown) {
         const status = (err as { response?: { status?: number } })?.response?.status;
         if (status === 401 || status === 403) {

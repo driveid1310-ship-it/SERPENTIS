@@ -333,7 +333,9 @@ export default function WeatherScreen({ navigation }: Props) {
                   <Text style={styles.metricLabel}>Precipitation</Text>
                 </View>
                 <Text style={styles.metricVal}>
-                  {weather.current.precipitationMm.toFixed(1)} mm
+                  {weather.current.precipitationMm !== null
+                    ? `${weather.current.precipitationMm.toFixed(1)} mm`
+                    : '—'}
                 </Text>
                 <Text style={styles.metricSub}>
                   Rain Prob {weather.daily7d[0]?.precipitationProbabilityMaxPct ?? 0}%

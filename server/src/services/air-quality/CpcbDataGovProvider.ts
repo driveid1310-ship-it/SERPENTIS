@@ -1,9 +1,11 @@
+import { isPlaceholderSecret } from '../../config/envValidation.js';
 import type {
   AirQualityDataResult,
   AirQualityProvider,
   LocationContext,
   PollutantKey,
 } from '../data-providers/types.js';
+import { WeatherProviderError } from '../data-providers/OpenMeteoWeatherProvider.js';
 import { calculateCpcbNaqi } from './CpcbAqiCalculator.js';
 import {
   haversineDistanceKm,
@@ -18,20 +20,23 @@ export class CpcbDataGovProvider implements AirQualityProvider {
   public readonly name = 'CPCB (data.gov.in)';
 
   isConfigured(): boolean {
-    return Boolean(
-      process.env.DATA_GOV_IN_API_KEY &&
-        process.env.DATA_GOV_IN_API_KEY.trim().length > 0,
-    );
+    const key = process.env.DATA_GOV_IN_API_KEY?.trim();
+    return Boolean(key && !isPlaceholderSecret(key));
   }
 
   async fetchAirQuality(location: LocationContext): Promise<AirQualityDataResult> {
-    const apiKey = process.env.DATA_GOV_IN_API_KEY;
-    if (!apiKey) {
-      throw new Error('DATA_GOV_IN_API_KEY is not configured.');
+    const apiKey = process.env.DATA_GOV_IN_API_KEY?.trim();
+    if (!apiKey || isPlaceholderSecret(apiKey)) {
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'auth',
+        message: 'DATA_GOV_IN_API_KEY is not configured.',
+        retryable: false,
+      });
     }
 
     const resourceId =
-      process.env.DATA_GOV_IN_AQI_RESOURCE_ID ||
+      process.env.DATA_GOV_IN_AQI_RESOURCE_ID?.trim() ||
       '3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69';
     const params = new URLSearchParams({
       'api-key': apiKey,
@@ -41,16 +46,51 @@ export class CpcbDataGovProvider implements AirQualityProvider {
     });
 
     const url = `https://api.data.gov.in/resource/${resourceId}?${params.toString()}`;
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!response.ok) {
-      throw new Error(`data.gov.in HTTP ${response.status}`);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (error) {
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError');
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: isTimeout ? 'timeout' : 'network',
+        message: isTimeout ? 'CPCB data.gov.in request timed out.' : 'CPCB data.gov.in network request failed.',
+        retryable: true,
+      });
     }
 
-    const payload = (await response.json()) as { records?: Array<Record<string, any>> };
+    if (!response.ok) {
+      const category =
+        response.status === 401 || response.status === 403
+          ? 'auth'
+          : response.status === 429
+            ? 'rate_limited'
+            : 'upstream_http';
+      throw new WeatherProviderError({
+        provider: this.name,
+        category,
+        statusCode: response.status,
+        message: `CPCB data.gov.in HTTP ${response.status}`,
+        retryable: response.status === 429 || response.status >= 500,
+      });
+    }
+
+    let payload: { records?: Array<Record<string, any>> };
+    try {
+      payload = (await response.json()) as { records?: Array<Record<string, any>> };
+    } catch {
+      throw new WeatherProviderError({
+        provider: this.name,
+        category: 'invalid_response',
+        message: 'CPCB data.gov.in returned non-JSON content.',
+        retryable: false,
+      });
+    }
     const records = payload.records ?? [];
 
     // Filter records matching city or nearest coordinates

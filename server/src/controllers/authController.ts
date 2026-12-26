@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import User, { type IUser } from '../models/User.js';
+import DeviceToken from '../models/DeviceToken.js';
 import {
   EmailConfigurationError,
   assertEmailConfiguration,
@@ -320,6 +321,23 @@ export async function logout(
     }
 
     await incrementUserTokenVersion(req.userId);
+
+    const deviceToken =
+      typeof (req.body as { deviceToken?: unknown })?.deviceToken === 'string'
+        ? (req.body as { deviceToken: string }).deviceToken.trim()
+        : '';
+    if (deviceToken) {
+      await DeviceToken.updateOne(
+        { token: deviceToken, user: req.userId },
+        {
+          $set: {
+            isActive: false,
+            invalidatedAt: new Date(),
+            invalidationReason: 'Session logged out.',
+          },
+        },
+      ).catch(() => {});
+    }
 
     res.status(200).json({
       success: true,

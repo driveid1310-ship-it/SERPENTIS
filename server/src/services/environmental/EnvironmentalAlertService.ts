@@ -6,6 +6,7 @@ import EnvironmentalAlert, {
 import EnvironmentalPreference from '../../models/EnvironmentalPreference.js';
 import Notification from '../../models/Notification.js';
 import Report from '../../models/Report.js';
+import { fcmPushService } from '../push/FcmPushService.js';
 import type {
   AirQualityDataResult,
   LocationContext,
@@ -40,7 +41,7 @@ export class EnvironmentalAlertService {
       const uv = weather.current.uvIndex;
       const code = weather.current.weatherCode;
       const rainTodayMm =
-        weather.daily7d[0]?.precipitationSumMm ?? weather.current.precipitationMm;
+        weather.daily7d[0]?.precipitationSumMm ?? weather.current.precipitationMm ?? 0;
 
       // 1. Heatwave / Extreme Temperature
       if (tempC >= 40 || (heatIndexC !== null && heatIndexC >= 42)) {
@@ -84,7 +85,7 @@ export class EnvironmentalAlertService {
       }
 
       // 2. Heavy Rainfall
-      if (rainTodayMm >= 64.5 || weather.current.precipitationMm >= 15) {
+      if (rainTodayMm >= 64.5 || (weather.current.precipitationMm ?? 0) >= 15) {
         alerts.push({
           category: 'heavy-rainfall',
           severity: rainTodayMm >= 115.5 ? 'extreme' : 'severe',
@@ -127,12 +128,13 @@ export class EnvironmentalAlertService {
       }
 
       // 4. Strong Winds
-      if (windKmh >= 40 || (weather.current.windGustsKmh ?? 0) >= 55) {
+      if ((windKmh !== null && windKmh >= 40) || (weather.current.windGustsKmh ?? 0) >= 55) {
+        const effectiveWind = windKmh ?? weather.current.windGustsKmh ?? 0;
         alerts.push({
           category: 'strong-winds',
-          severity: windKmh >= 60 ? 'severe' : 'moderate',
+          severity: effectiveWind >= 60 ? 'severe' : 'moderate',
           title: `Strong Wind Advisory in ${location.city}`,
-          description: `Sustained winds at ${windKmh.toFixed(1)} km/h${weather.current.windGustsKmh ? ` (gusts up to ${weather.current.windGustsKmh.toFixed(1)} km/h)` : ''}.`,
+          description: `${windKmh !== null ? `Sustained winds at ${windKmh.toFixed(1)} km/h` : 'Strong wind gusts'}${weather.current.windGustsKmh ? ` (gusts up to ${weather.current.windGustsKmh.toFixed(1)} km/h)` : ''}.`,
           precautions: [
             'Secure loose rooftop items, tarpaulins, and signage.',
             'Exercise caution near trees and overhead power lines.',
@@ -355,6 +357,13 @@ export class EnvironmentalAlertService {
     if (prefKey) {
       query[prefKey] = true;
     }
+    const overallAqi =
+      alert.metricsSnapshot && typeof alert.metricsSnapshot.overallAqi === 'number'
+        ? alert.metricsSnapshot.overallAqi
+        : null;
+    if (alert.category === 'poor-aqi' && overallAqi !== null) {
+      query['alertPreferences.aqiThreshold'] = { $lte: overallAqi };
+    }
 
     const subscribers = await EnvironmentalPreference.find(query)
       .select('user')
@@ -377,6 +386,25 @@ export class EnvironmentalAlertService {
     }));
 
     await Notification.insertMany(docs);
+
+    if (alert.severity === 'severe' || alert.severity === 'extreme') {
+      const recipientIds = subscribers.map((sub) => String(sub.user));
+      await fcmPushService
+        .sendToUsers(recipientIds, {
+          title: alert.title.slice(0, 100),
+          body: alert.description.slice(0, 240),
+          channelId: 'serpentis_alerts',
+          priority: 'high',
+          data: {
+            type: 'environmental-alert',
+            alertId: String(alert._id),
+            category: alert.category,
+            severity: alert.severity,
+            city: alert.city,
+          },
+        })
+        .catch(() => {});
+    }
   }
 }
 

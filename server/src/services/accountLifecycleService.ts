@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import Report from '../models/Report.js';
 import Comment from '../models/Comment.js';
 import Notification from '../models/Notification.js';
+import DeviceToken from '../models/DeviceToken.js';
 import SOS from '../models/SOS.js';
 import EnvironmentalPreference from '../models/EnvironmentalPreference.js';
 import PlaceFavorite from '../models/PlaceFavorite.js';
@@ -155,6 +156,7 @@ export async function deleteUserAndAssociatedData(
     Comment.deleteMany({ user: userObjectId }),
     Report.deleteMany({ reportedBy: userObjectId }),
     Notification.deleteMany({ user: userObjectId }),
+    DeviceToken.deleteMany({ user: userObjectId }),
     SOS.deleteMany({ reportedBy: userObjectId }),
     EnvironmentalPreference.deleteOne({ user: userObjectId }),
     PlaceFavorite.deleteMany({ user: userObjectId }),
