@@ -1,0 +1,48 @@
+appId: com.serpentis.app
+name: Environmental Overview, Alerts, and Map Exploration Smoke Test
+env:
+  MAESTRO_EMAIL: ${MAESTRO_EMAIL}
+  MAESTRO_PASSWORD: ${MAESTRO_PASSWORD}
+---
+- launchApp
+- runFlow:
+    when:
+      visible: "Welcome Back"
+    commands:
+      - tapOn: "you@example.com"
+      - inputText: ${MAESTRO_EMAIL}
+      - tapOn: "Enter your password"
+      - inputText: ${MAESTRO_PASSWORD}
+      - hideKeyboard
+      - tapOn: "Sign In"
+      - extendedWaitUntil:
+          visible: "WEATHER"
+          timeout: 20000
+
+# Navigate to Weather detail screen
+- tapOn: "WEATHER"
+- extendedWaitUntil:
+    visible: "Weather Intelligence"
+    timeout: 15000
+- back
+
+# Navigate to CPCB AQI detail screen
+- tapOn: "CPCB AQI"
+- extendedWaitUntil:
+    visible: "Air Quality (CPCB NAQI)"
+    timeout: 15000
+- back
+
+# Navigate to Environmental Alerts screen
+- tapOn: "Alerts"
+- extendedWaitUntil:
+    visible: "Climate & Risk Alerts"
+    timeout: 15000
+- back
+
+# Switch to Map tab and verify tab bar stays reachable
+- tapOn: "Map"
+- extendedWaitUntil:
+    visible: "Home"
+    timeout: 10000
+- tapOn: "Home"

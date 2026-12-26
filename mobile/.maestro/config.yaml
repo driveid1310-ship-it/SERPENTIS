@@ -1,0 +1,5 @@
+appId: com.serpentis.app
+name: SERPENTIS Android Smoke Suite
+tags:
+  - smoke
+  - android
