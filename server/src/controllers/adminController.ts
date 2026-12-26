@@ -133,6 +133,15 @@ export async function getAllReports(
     if (category) {
       filter.category = category;
     }
+    const priority = typeof req.query.priority === 'string' ? req.query.priority.trim() : '';
+    if (priority && ['low', 'medium', 'high'].includes(priority)) {
+      filter.priority = priority;
+    }
+    const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+    if (city) {
+      const safeCity = escapeRegex(city);
+      filter['locationMeta.city'] = { $regex: safeCity, $options: 'i' };
+    }
 
     const total = await Report.countDocuments(filter);
     const reports = await Report.find(filter)

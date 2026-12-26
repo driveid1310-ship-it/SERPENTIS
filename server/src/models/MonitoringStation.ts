@@ -90,6 +90,7 @@ const monitoringStationSchema = new Schema<IMonitoringStation>(
 );
 
 monitoringStationSchema.index({ location: '2dsphere' });
+monitoringStationSchema.index({ isActive: 1, location: '2dsphere' });
 monitoringStationSchema.index({ city: 1, stationType: 1 });
 
 const MonitoringStation = model<IMonitoringStation>(

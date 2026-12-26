@@ -139,6 +139,16 @@ placeSchema.index({
 
 placeSchema.index({
   category: 1,
+  location: "2dsphere",
+});
+
+placeSchema.index({
+  category: 1,
+  averageRating: -1,
+});
+
+placeSchema.index({
+  category: 1,
 });
 placeSchema.index({
   averageRating: -1,

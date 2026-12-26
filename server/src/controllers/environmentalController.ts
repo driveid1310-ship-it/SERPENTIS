@@ -387,38 +387,44 @@ export async function getMapLayers(
       Math.max(parseOptionalNumber(req.query.radiusMeters) ?? 15000, 1000),
       50000,
     );
+    const centerCoordinates: [number, number] = [location.longitude, location.latitude];
     const centerPoint = {
       type: 'Point' as const,
-      coordinates: [location.longitude, location.latitude],
+      coordinates: centerCoordinates,
     };
+    const radiusRadians = radiusMeters / 6378100;
 
     const [weatherOutcome, aqOutcome, reports, services, places, stations] = await Promise.all([
       weatherService.getWeatherOptional(location),
       airQualityService.getAirQualityOptional(location),
       Report.find({
-        location: { $near: { $geometry: centerPoint, $maxDistance: radiusMeters } },
+        location: { $geoWithin: { $centerSphere: [centerCoordinates, radiusRadians] } },
       })
         .sort({ createdAt: -1 })
         .limit(120)
         .select('title description category status priority location verified createdAt isAnonymous')
+        .maxTimeMS(4000)
         .lean(),
       PublicService.find({
         location: { $near: { $geometry: centerPoint, $maxDistance: radiusMeters } },
       })
         .limit(100)
         .select('name category address phone location isEmergency')
+        .maxTimeMS(4000)
         .lean(),
       Place.find({
         location: { $near: { $geometry: centerPoint, $maxDistance: radiusMeters } },
       })
         .limit(100)
         .select('name category address location averageRating visitingHours')
+        .maxTimeMS(4000)
         .lean(),
       MonitoringStation.find({
         location: { $near: { $geometry: centerPoint, $maxDistance: 40000 } },
         isActive: true,
       })
         .limit(20)
+        .maxTimeMS(4000)
         .lean(),
     ]);
 

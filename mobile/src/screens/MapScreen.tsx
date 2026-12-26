@@ -161,6 +161,7 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
   } = useNearbyReports(location);
 
   const [mapLayers, setMapLayers] = useState<MapLayersData | null>(null);
+  const [layersError, setLayersError] = useState<string | null>(null);
   const [layers, setLayers] = useState<LayerToggles>(DEFAULT_LAYERS);
   const [layersModalVisible, setLayersModalVisible] = useState(false);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
@@ -169,20 +170,26 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
     useState<EnvironmentalPinSelection | null>(null);
   const insets = useSafeAreaInsets();
 
+  const locLon = location?.coordinates[0];
+  const locLat = location?.coordinates[1];
+
   const loadSmartCityLayers = useCallback(async () => {
     try {
+      setLayersError(null);
       const res = await getMapLayersRequest({
         slug: selectedCity.slug,
-        lat: location?.coordinates[1],
-        lon: location?.coordinates[0],
+        lat: locLat,
+        lon: locLon,
       });
       if (res.success && 'data' in res) {
         setMapLayers(res.data);
+      } else {
+        setLayersError('Smart City layers unavailable');
       }
     } catch {
-      // keep existing map layers cleanly
+      setLayersError('Smart City layers unavailable');
     }
-  }, [location, selectedCity.slug]);
+  }, [locLat, locLon, selectedCity.slug]);
 
   useEffect(() => {
     if (route.params?.targetPlace) {
@@ -470,11 +477,11 @@ export default function MapScreen({ navigation, route }: MapScreenProps) {
             </View>
           ) : null}
 
-          {nearbyStatus === 'error' || servicesStatus === 'error' ? (
+          {nearbyStatus === 'error' || servicesStatus === 'error' || layersError ? (
             <View style={styles.statusPillError}>
               <AppIcon name="alert-circle" size="xs" color={theme.colors.error} />
               <Text style={styles.errorText} numberOfLines={2}>
-                {nearbyError ?? servicesError ?? 'Failed to load nearby data'}
+                {nearbyError ?? servicesError ?? layersError ?? 'Failed to load nearby data'}
               </Text>
               <Pressable
                 onPress={handleRetryNearbyPress}

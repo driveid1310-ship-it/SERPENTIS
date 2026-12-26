@@ -372,6 +372,8 @@ const reportSchema = new Schema<IReport>(
 reportSchema.index({
   location: '2dsphere',
 });
+reportSchema.index({ location: '2dsphere', status: 1 });
+reportSchema.index({ category: 1, status: 1, createdAt: -1 });
 
 reportSchema.index({ status: 1 });
 reportSchema.index({ category: 1 });
