@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Pressable,
   Text,
@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   type Insets,
-  type PressableStateCallbackType,
   type StyleProp,
   type ViewStyle,
   type TextStyle,
@@ -50,7 +49,8 @@ export interface AppButtonProps {
   testID?: string;
 }
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+// Reanimated v4 + RN New Architecture: apply animatedStyle to Animated.View
+// wrapper rather than Pressable's style callback so button styles always render.
 
 function resolveCanonicalVariant(
   variant: AppButtonVariant,
@@ -83,6 +83,7 @@ export default function AppButton({
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const scale = useSharedValue(1);
+  const [pressed, setPressed] = useState(false);
   const canonicalVariant = resolveCanonicalVariant(variant);
   const isInteractionDisabled = disabled || loading;
   const resolvedHitSlop =
@@ -96,10 +97,12 @@ export default function AppButton({
     if (isInteractionDisabled) {
       return;
     }
+    setPressed(true);
     scale.value = withTiming(0.975, { duration: 85 });
   }, [isInteractionDisabled, scale]);
 
   const handlePressOut = useCallback(() => {
+    setPressed(false);
     if (isInteractionDisabled) {
       return;
     }
@@ -123,29 +126,29 @@ export default function AppButton({
           : theme.colors.primary;
 
   return (
-    <AnimatedPressable
-      testID={testID}
-      onPress={handlePress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      disabled={isInteractionDisabled}
-      hitSlop={resolvedHitSlop}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: isInteractionDisabled, busy: loading }}
-      style={({ pressed }: PressableStateCallbackType) => [
-        styles.base,
-        styles[`size_${size}`],
-        styles[canonicalVariant],
-        fullWidth && styles.fullWidth,
-        pressed && !isInteractionDisabled && styles.pressed,
-        pressed && !isInteractionDisabled && styles[`pressed_${canonicalVariant}`],
-        isInteractionDisabled && styles.disabled,
-        style,
-        animatedStyle,
-      ]}
-    >
+    <Animated.View style={[fullWidth && styles.fullWidth, animatedStyle]}>
+      <Pressable
+        testID={testID}
+        onPress={handlePress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={isInteractionDisabled}
+        hitSlop={resolvedHitSlop}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled: isInteractionDisabled, busy: loading }}
+        style={[
+          styles.base,
+          styles[`size_${size}`],
+          styles[canonicalVariant],
+          fullWidth && styles.fullWidth,
+          pressed && !isInteractionDisabled && styles.pressed,
+          pressed && !isInteractionDisabled && styles[`pressed_${canonicalVariant}`],
+          isInteractionDisabled && styles.disabled,
+          style,
+        ]}
+      >
       {loading ? (
         <View style={styles.content}>
           <ActivityIndicator color={indicatorColor} size="small" />
@@ -181,7 +184,8 @@ export default function AppButton({
           {rightIcon ? <View style={styles.iconRight}>{rightIcon}</View> : null}
         </View>
       )}
-    </AnimatedPressable>
+      </Pressable>
+    </Animated.View>
   );
 }
 
