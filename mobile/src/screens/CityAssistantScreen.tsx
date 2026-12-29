@@ -12,6 +12,7 @@ import { ButtonGroup } from '../components/Button/ButtonGroup';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
+import SafeImage from '../components/Media/SafeImage';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
@@ -55,6 +56,7 @@ export default function CityAssistantScreen({ navigation }: Props) {
   const [summary, setSummary] = useState<any>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [selectedVisionUri, setSelectedVisionUri] = useState<string | null>(null);
   const [visionResult, setVisionResult] = useState<any>(null);
   const [visionError, setVisionError] = useState<string | null>(null);
 
@@ -146,8 +148,23 @@ export default function CityAssistantScreen({ navigation }: Props) {
       const pickerRes = await launchImageLibrary({
         mediaType: 'photo',
         selectionLimit: 1,
+        restrictMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+        maxWidth: 1920,
+        maxHeight: 1920,
+        quality: 0.8,
       });
-      if (pickerRes.didCancel || !pickerRes.assets?.length) {
+      if (pickerRes.didCancel) {
+        return;
+      }
+      if (pickerRes.errorCode) {
+        setVisionError(
+          pickerRes.errorCode === 'permission'
+            ? 'Photo library permission is required to select an image.'
+            : 'Unable to open the photo picker. Please try again.',
+        );
+        return;
+      }
+      if (!pickerRes.assets?.length) {
         return;
       }
 
@@ -157,8 +174,15 @@ export default function CityAssistantScreen({ navigation }: Props) {
         return;
       }
 
+      if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+        setVisionError('Please select an image smaller than 5 MB.');
+        return;
+      }
+
+      setSelectedVisionUri(asset.uri);
       setAnalyzingPhoto(true);
       const uploadedUrl = await uploadReportImage(asset);
+      setSelectedVisionUri(uploadedUrl);
       const analysisRes = await analyzeEnvironmentalImageRequest({
         imageUrl: uploadedUrl,
         description: question.trim() || undefined,
@@ -269,6 +293,20 @@ export default function CityAssistantScreen({ navigation }: Props) {
             />
           </ButtonGroup>
         </AppCard>
+
+        {selectedVisionUri ? (
+          <AppCard style={styles.card}>
+            <SafeImage
+              uri={selectedVisionUri}
+              allowLocal
+              showRetryOnError
+              containerStyle={styles.visionPreview}
+              resizeMode="cover"
+              fallbackLabel="Could not preview selected photo"
+              accessibilityLabel="Selected environmental analysis photo"
+            />
+          </AppCard>
+        ) : null}
 
         {visionError ? (
           <AppCard style={[styles.card, styles.visionWarnCard]}>
@@ -440,5 +478,10 @@ const createStyles = (theme: ThemeTokens) =>
     retryBriefingBtn: {
       marginTop: theme.spacing.xs,
       alignSelf: 'flex-start',
+    },
+    visionPreview: {
+      width: '100%',
+      height: 180,
+      borderRadius: theme.radius.md,
     },
   });

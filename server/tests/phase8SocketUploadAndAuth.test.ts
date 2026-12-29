@@ -285,6 +285,47 @@ describe('Phase 8 Socket.IO, Multipart Upload & Auth Integration Tests', () => {
         extractCloudinaryPublicId(okJson.data.url),
         'serpentis/reports/sample',
       );
+
+      // 8. Android MIME alias image/jpg with real JPEG bytes succeeds (201)
+      const aliasForm = new FormData();
+      aliasForm.append('image', new Blob([jpegBytes], { type: 'image/jpg' }), 'photo.jpg');
+      const aliasRes = await fetch(`${baseUrl}/api/reports/upload-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: aliasForm,
+      });
+      assert.equal(aliasRes.status, 201);
+
+      // 9. Real PNG bytes labeled as image/jpeg (common Android rename) succeeds (201)
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      const mismatchedForm = new FormData();
+      mismatchedForm.append('image', new Blob([pngBytes], { type: 'image/jpeg' }), 'renamed.jpg');
+      const mismatchedRes = await fetch(`${baseUrl}/api/reports/upload-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: mismatchedForm,
+      });
+      assert.equal(mismatchedRes.status, 201);
+
+      // 10. Real JPEG bytes sent as application/octet-stream succeed (201)
+      const octetForm = new FormData();
+      octetForm.append('image', new Blob([jpegBytes], { type: 'application/octet-stream' }), 'content-item');
+      const octetRes = await fetch(`${baseUrl}/api/reports/upload-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: octetForm,
+      });
+      assert.equal(octetRes.status, 201);
+
+      // 11. Non-image bytes sent as application/octet-stream are rejected (415)
+      const badOctetForm = new FormData();
+      badOctetForm.append('image', new Blob(['not-an-image'], { type: 'application/octet-stream' }), 'payload.bin');
+      const badOctetRes = await fetch(`${baseUrl}/api/reports/upload-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: badOctetForm,
+      });
+      assert.equal(badOctetRes.status, 415);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

@@ -32,6 +32,12 @@ export function setUnauthorizedHandler(
   unauthorizedHandler = handler;
 }
 
+export function triggerUnauthorizedHandler(): void {
+  if (unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+}
+
 axiosInstance.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     if (ENV_CONFIG_ERROR) {
@@ -53,7 +59,10 @@ axiosInstance.interceptors.request.use(
       );
 
     if (isFormDataPayload) {
-      config.headers.set('Content-Type', 'multipart/form-data');
+      // Remove any preset Content-Type (including application/json or boundary-less
+      // multipart/form-data) so React Native / OkHttp generates the exact boundary.
+      config.headers.delete('Content-Type');
+      config.transformRequest = [(data: unknown) => data];
     }
 
     return config;
