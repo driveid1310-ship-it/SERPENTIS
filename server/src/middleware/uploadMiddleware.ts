@@ -3,6 +3,24 @@ import type { Request, Response, NextFunction } from "express";
 
 const storage = multer.memoryStorage();
 
+const MIME_TYPE_ALIASES: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+  "image/x-png": "image/png",
+};
+
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/octet-stream",
+]);
+
+export function normalizeUploadMimeType(rawMimeType: string | undefined): string {
+  const base = rawMimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  return MIME_TYPE_ALIASES[base] ?? base;
+}
+
 const upload = multer({
   storage,
   limits: {
@@ -11,11 +29,8 @@ const upload = multer({
     fields: 10,
   },
   fileFilter: (_req, file, callback) => {
-    if (
-      file.mimetype === "image/jpeg" ||
-      file.mimetype === "image/png" ||
-      file.mimetype === "image/webp"
-    ) {
+    const normalized = normalizeUploadMimeType(file.mimetype);
+    if (ALLOWED_UPLOAD_MIME_TYPES.has(normalized)) {
       callback(null, true);
       return;
     }

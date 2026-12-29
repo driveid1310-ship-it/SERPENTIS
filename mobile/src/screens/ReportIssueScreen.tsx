@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Image,
   PermissionsAndroid,
   Platform,
   ScrollView,
@@ -26,6 +25,7 @@ import { ButtonGroup, StickyActionBar } from '../components/Button/ButtonGroup';
 import ChoiceChip from '../components/Button/ChoiceChip';
 import AppInput from '../components/Input/AppInput';
 import AppIcon from '../components/Icon/AppIcon';
+import SafeImage from '../components/Media/SafeImage';
 import { StatusBadge } from '../components/Status/StatusIndicator';
 import { useTheme } from '../context/ThemeContext';
 import type { ThemeTokens } from '../theme/themes';
@@ -157,6 +157,7 @@ export default function ReportIssueScreen({
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isPickingPhoto, setIsPickingPhoto] = useState(false);
+  const [pickingSource, setPickingSource] = useState<'camera' | 'gallery' | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const {
@@ -210,6 +211,7 @@ export default function ReportIssueScreen({
   const handleGalleryPress = useCallback(async () => {
     setPhotoError(null);
     setIsPickingPhoto(true);
+    setPickingSource('gallery');
     try {
       const response = await launchImageLibrary({
         mediaType: 'photo',
@@ -224,12 +226,14 @@ export default function ReportIssueScreen({
       setPhotoError('Unable to open the photo library. Please try again.');
     } finally {
       setIsPickingPhoto(false);
+      setPickingSource(null);
     }
   }, [handlePickedPhoto]);
 
   const handleCameraPress = useCallback(async () => {
     setPhotoError(null);
     setIsPickingPhoto(true);
+    setPickingSource('camera');
     try {
       if (Platform.OS === 'android') {
         const permission = await PermissionsAndroid.request(
@@ -263,6 +267,7 @@ export default function ReportIssueScreen({
       setPhotoError('Unable to open the camera. Please try again.');
     } finally {
       setIsPickingPhoto(false);
+      setPickingSource(null);
     }
   }, [handlePickedPhoto]);
 
@@ -487,10 +492,13 @@ export default function ReportIssueScreen({
           <AppCard elevation="sm">
             {selectedPhoto?.uri ? (
               <View style={styles.selectedPhotoContainer}>
-                <Image
-                  source={{ uri: selectedPhoto.uri }}
-                  style={styles.photoPreview}
+                <SafeImage
+                  uri={selectedPhoto.uri}
+                  allowLocal
+                  showRetryOnError
+                  containerStyle={styles.photoPreview}
                   resizeMode="cover"
+                  fallbackLabel="Could not preview selected photo"
                   accessibilityLabel="Selected report photo"
                 />
                 <AppButton
@@ -526,7 +534,7 @@ export default function ReportIssueScreen({
                 size="md"
                 fullWidth={false}
                 style={styles.rowButton}
-                loading={isPickingPhoto}
+                loading={pickingSource === 'camera'}
                 disabled={isBusy}
                 leftIcon={<AppIcon name="camera" size="xs" color={theme.colors.primary} />}
               />
@@ -537,6 +545,7 @@ export default function ReportIssueScreen({
                 size="md"
                 fullWidth={false}
                 style={styles.rowButton}
+                loading={pickingSource === 'gallery'}
                 disabled={isBusy}
                 leftIcon={<AppIcon name="image" size="xs" color={theme.colors.text} />}
               />

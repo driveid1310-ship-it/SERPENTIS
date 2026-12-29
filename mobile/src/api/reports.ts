@@ -1,7 +1,11 @@
-import axiosInstance from '../config/axios';
+import axiosInstance, { triggerUnauthorizedHandler } from '../config/axios';
+import { API_BASE_URL, ENV_CONFIG_ERROR } from '../config/env';
+import { getToken } from '../utils/storage';
 import type { ApiResponse } from '../types/api';
 import type { CreateReportPayload, Report, ReportStatus, ReportSeverity } from '../types/report';
 import type { Comment } from '../types/comment';
+
+const UPLOAD_TIMEOUT_MS = 45000;
 
 export async function createReportRequest(
   payload: CreateReportPayload,
@@ -14,21 +18,88 @@ export async function createReportRequest(
   return response.data;
 }
 
+/**
+ * Uploads a report/profile image using React Native's native fetch() so OkHttp
+ * generates the multipart/form-data boundary header reliably on Android.
+ * Never sets a manual Content-Type header without a boundary.
+ */
 export async function uploadReportImageRequest(
   formData: FormData,
 ): Promise<ApiResponse<{ url: string }>> {
-  const response = await axiosInstance.post<ApiResponse<{ url: string }>>(
-    '/reports/upload-image',
-    formData,
-    {
-      timeout: 45000,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    },
-  );
+  if (ENV_CONFIG_ERROR) {
+    throw new Error(ENV_CONFIG_ERROR);
+  }
 
-  return response.data;
+  const token = await getToken();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/reports/upload-image`, {
+      method: 'POST',
+      headers,
+      body: formData,
+      signal: controller.signal,
+    });
+
+    if (response.status === 401) {
+      triggerUnauthorizedHandler();
+    }
+
+    const rawText = await response.text();
+    let parsed: ApiResponse<{ url: string }> | null = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText) as ApiResponse<{ url: string }>;
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!response.ok) {
+      const error = new Error(
+        parsed && !parsed.success && typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message
+          : rawText.includes('<!DOCTYPE html')
+            ? 'Remote host returned an HTML error page instead of API JSON. Verify backend hosting status.'
+            : `Image upload failed (HTTP ${response.status}).`,
+      ) as Error & {
+        isAxiosError: boolean;
+        response: { status: number; data: unknown };
+      };
+      error.isAxiosError = true;
+      error.response = {
+        status: response.status,
+        data: parsed ?? rawText,
+      };
+      throw error;
+    }
+
+    if (!parsed) {
+      throw new Error('Server returned an empty or invalid upload response.');
+    }
+
+    return parsed;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      const timeoutError = new Error(
+        'Image upload timed out. Check your connection and try again.',
+      ) as Error & { code: string; isAxiosError: boolean };
+      timeoutError.code = 'ECONNABORTED';
+      timeoutError.isAxiosError = true;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export async function getAllReportsRequest(params: {

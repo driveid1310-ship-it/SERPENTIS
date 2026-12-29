@@ -72,6 +72,7 @@ const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
 const NORMALIZED_MIME_ALIASES: Record<string, string> = {
   'image/jpg': 'image/jpeg',
   'image/pjpeg': 'image/jpeg',
+  'image/x-png': 'image/png',
 };
 
 const FILE_EXTENSION_BY_MIME_TYPE: Record<string, string> = {
@@ -79,6 +80,21 @@ const FILE_EXTENSION_BY_MIME_TYPE: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
 };
+
+const MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function extractExtensionFromPath(rawPath: string | undefined): string | undefined {
+  if (!rawPath) {
+    return undefined;
+  }
+  const withoutQuery = rawPath.split('?')[0]?.split('#')[0] ?? '';
+  const basename = withoutQuery.split('/').pop() ?? withoutQuery;
+  const dotIndex = basename.lastIndexOf('.');
+  if (dotIndex <= 0 || dotIndex === basename.length - 1) {
+    return undefined;
+  }
+  return basename.slice(dotIndex + 1).trim().toLowerCase();
+}
 
 function resolveAssetMimeType(asset: Asset): string | undefined {
   const rawType = asset.type?.split(';')[0]?.trim().toLowerCase();
@@ -89,14 +105,45 @@ function resolveAssetMimeType(asset: Asset): string | undefined {
     }
   }
 
-  const extension = asset.fileName?.split('.').pop()?.trim().toLowerCase();
-  return extension ? MIME_TYPE_BY_EXTENSION[extension] : undefined;
+  const fileExt = extractExtensionFromPath(asset.fileName);
+  if (fileExt && MIME_TYPE_BY_EXTENSION[fileExt]) {
+    return MIME_TYPE_BY_EXTENSION[fileExt];
+  }
+
+  const uriExt = extractExtensionFromPath(asset.uri);
+  return uriExt ? MIME_TYPE_BY_EXTENSION[uriExt] : undefined;
+}
+
+function sanitizeUploadFilename(
+  rawFileName: string | undefined,
+  fileExtension: string,
+): string {
+  const trimmed = rawFileName?.split('?')[0]?.split('#')[0]?.trim() ?? '';
+  const basename = trimmed.split(/[/\\]/).pop() ?? '';
+  const cleaned = basename.replace(/[^A-Za-z0-9._-]/g, '_');
+  if (!cleaned) {
+    return `report-photo.${fileExtension}`;
+  }
+  const dotIndex = cleaned.lastIndexOf('.');
+  if (dotIndex > 0) {
+    return `${cleaned.slice(0, dotIndex)}.${fileExtension}`;
+  }
+  return `${cleaned}.${fileExtension}`;
 }
 
 export async function uploadReportImage(asset: Asset): Promise<string> {
-  if (!asset.uri) {
+  if (!asset.uri || !asset.uri.trim()) {
     throw new ReportImageUploadError(
       'The selected photo could not be accessed. Please select it again.',
+    );
+  }
+
+  if (
+    typeof asset.fileSize === 'number' &&
+    asset.fileSize > MAX_UPLOAD_IMAGE_BYTES
+  ) {
+    throw new ReportImageUploadError(
+      'Please select an image smaller than 5 MB.',
     );
   }
 
@@ -113,10 +160,10 @@ export async function uploadReportImage(asset: Asset): Promise<string> {
 
   const formData = new FormData();
   formData.append('image', {
-    uri: asset.uri,
-    name: asset.fileName || `report-photo.${fileExtension}`,
+    uri: asset.uri.trim(),
+    name: sanitizeUploadFilename(asset.fileName, fileExtension),
     type: mimeType,
-  });
+  } as unknown as Blob);
 
   try {
     const response = await uploadReportImageRequest(formData);
@@ -134,15 +181,21 @@ export async function uploadReportImage(asset: Asset): Promise<string> {
       );
     }
 
-    return response.data.url.trim();
+    const normalizedUrl = response.data.url.trim().replace(/^http:\/\/res\.cloudinary\.com\//i, 'https://res.cloudinary.com/');
+    return normalizedUrl;
   } catch (error) {
     if (error instanceof ReportImageUploadError) {
       throw error;
     }
-    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    const errWithResp = error as {
+      response?: { status?: number; data?: { code?: string; message?: string } };
+    } | null;
+    const status = axios.isAxiosError(error)
+      ? error.response?.status
+      : errWithResp?.response?.status;
     const errData = axios.isAxiosError(error)
       ? (error.response?.data as { code?: string; message?: string } | undefined)
-      : undefined;
+      : errWithResp?.response?.data;
     const isUnavailable =
       status === 503 || errData?.code === 'IMAGE_UPLOAD_UNCONFIGURED';
     throw new ReportImageUploadError(

@@ -5,11 +5,17 @@ import {
   getCloudinary,
   isCloudinaryConfigured,
 } from "../config/cloudinary.js";
+import { normalizeUploadMimeType } from "../middleware/uploadMiddleware.js";
 
 const IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
+]);
+
+const ACCEPTED_DECLARED_MIME_TYPES = new Set([
+  ...IMAGE_MIME_TYPES,
+  "application/octet-stream",
 ]);
 
 function detectImageMimeType(buffer: Buffer): string | null {
@@ -50,8 +56,12 @@ function uploadToCloudinary(buffer: Buffer): Promise<string> {
         resource_type: "image",
       },
       (error, result) => {
-        if (error || !result?.secure_url) {
-          reject(new Error("Cloudinary image upload failed."));
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (!result?.secure_url || !/^https:\/\//i.test(result.secure_url)) {
+          reject(new Error("Cloudinary did not return a valid secure URL."));
           return;
         }
 
@@ -76,10 +86,12 @@ export async function uploadReportImage(
     return;
   }
 
+  const normalizedMimeType = normalizeUploadMimeType(file.mimetype);
   const detectedMimeType = detectImageMimeType(file.buffer);
   if (
-    !IMAGE_MIME_TYPES.has(file.mimetype) ||
-    detectedMimeType !== file.mimetype
+    !ACCEPTED_DECLARED_MIME_TYPES.has(normalizedMimeType) ||
+    !detectedMimeType ||
+    !IMAGE_MIME_TYPES.has(detectedMimeType)
   ) {
     res.status(415).json({
       success: false,

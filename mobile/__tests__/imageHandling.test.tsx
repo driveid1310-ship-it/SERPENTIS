@@ -154,6 +154,31 @@ describe('SERPENTIS Image Upload, Normalization, Error & Fallback Handling', () 
     expect(mockUploadReportImageRequest).toHaveBeenCalledTimes(3);
   });
 
+  it('rejects >5MB images, resolves URI extension fallback, and upgrades http Cloudinary upload URLs', async () => {
+    await expect(
+      uploadReportImage({
+        uri: 'content://media/external/images/media/99',
+        type: 'image/jpeg',
+        fileName: 'huge.jpg',
+        fileSize: 6 * 1024 * 1024,
+      }),
+    ).rejects.toThrow('smaller than 5 MB');
+
+    mockUploadReportImageRequest.mockResolvedValueOnce({
+      success: true,
+      data: { url: 'http://res.cloudinary.com/demo/image/upload/upgraded.webp' },
+    });
+    const uriFallbackUrl = await uploadReportImage({
+      uri: 'file:///data/user/0/com.serpentis.app/cache/photo%20name.webp?v=1',
+      type: '',
+      fileName: '',
+    });
+    expect(uriFallbackUrl).toBe(
+      'https://res.cloudinary.com/demo/image/upload/upgraded.webp',
+    );
+    expect(mockUploadReportImageRequest).toHaveBeenCalledTimes(1);
+  });
+
   it('shows SafeImage fallback on error, supports retry, and resets error state when URI changes', async () => {
     let tree: TestRenderer.ReactTestRenderer;
     await act(async () => {

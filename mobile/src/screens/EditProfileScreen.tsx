@@ -183,6 +183,10 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         fullName: normalizedFullName,
         profilePicture: finalPhotoUrl || '',
       });
+      setLocalPhotoAsset(null);
+      if (finalPhotoUrl !== undefined) {
+        setProfilePicture(finalPhotoUrl || null);
+      }
       await refreshUser();
       Alert.alert('Profile updated', 'Your profile has been updated.', [
         { text: 'Done', onPress: handleBackPress },
