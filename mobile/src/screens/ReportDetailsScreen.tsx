@@ -353,7 +353,7 @@ export default function ReportDetailsScreen({
             </View>
           ) : null}
 
-          {(report.category === 'food-safety' || report.foodSafetyDetails) && (
+          {report.category === 'food-safety' && (
             <View style={styles.foodSafetyBox}>
               <View style={styles.foodSafetyHeaderRow}>
                 <View style={styles.foodTitleWrap}>
